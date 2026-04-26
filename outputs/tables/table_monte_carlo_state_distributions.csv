@@ -1,0 +1,6 @@
+variable,distribution,range_or_parameters,observed_summary,applied_to
+Initial SoC,Uniform,0.22-0.85,0.224-0.850,Vehicle state
+Traffic multiplier,Clipped lognormal,"mu=0, sigma=0.16, clipped 0.75-1.55",0.750-1.479,Route time and energy
+Charger outage,Bernoulli plus dominant-charger stress,"p=0.08, plus 0.12 if SoC<0.35; dominant charger p=0.18",0.63 mean outages/state,Charger state
+Waiting time,Gamma with dominant-charger shift,"shape=1.6, scale=3.2, plus 6 min for dominant charger","6.30 mean, 15.96 P95 min",Available charger state
+Wait threshold,"Fixed base, sensitivity grid",15 min base; 10-30 min sensitivity,15 min,Feasibility mask

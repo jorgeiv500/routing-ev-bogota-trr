@@ -1,0 +1,72 @@
+{
+  "created_at": "2026-04-26T03:26:05+00:00",
+  "verification_date": "2026-04-24",
+  "staged_inputs": [
+    {
+      "source": "data/reference/bogota/utam_shapefile.zip",
+      "target": "data/reference/bogota/utam_shapefile.zip",
+      "bytes": 1154104,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/priority_utam_scores.csv",
+      "target": "data/reference/bogota/priority_utam_scores.csv",
+      "bytes": 9613,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/priority_utam.geojson",
+      "target": "data/reference/bogota/priority_utam.geojson",
+      "bytes": 4651958,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/temporal_attention_by_utam.csv",
+      "target": "data/reference/bogota/temporal_attention_by_utam.csv",
+      "bytes": 41841,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/utam_social_vulnerability.csv",
+      "target": "data/reference/bogota/utam_social_vulnerability.csv",
+      "bytes": 18499,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/utam_travel_time_matrix.csv",
+      "target": "data/reference/bogota/utam_travel_time_matrix.csv",
+      "bytes": 579355,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/venue_priority_utam.csv",
+      "target": "data/reference/bogota/venue_priority_utam.csv",
+      "bytes": 9352,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/level1_targets_by_utam.csv",
+      "target": "data/reference/bogota/level1_targets_by_utam.csv",
+      "bytes": 9222,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/bogota_public_fast_sites_current.csv",
+      "target": "data/reference/bogota/bogota_public_fast_sites_current.csv",
+      "bytes": 1707,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/bogota_official_ev_growth.csv",
+      "target": "data/reference/bogota/bogota_official_ev_growth.csv",
+      "bytes": 1342,
+      "status": "already_staged"
+    },
+    {
+      "source": "data/reference/bogota/utam_shp/UTAM2023",
+      "target": "data/reference/bogota/utam_shp/UTAM2023",
+      "bytes": 1788477,
+      "status": "already_staged"
+    }
+  ]
+}

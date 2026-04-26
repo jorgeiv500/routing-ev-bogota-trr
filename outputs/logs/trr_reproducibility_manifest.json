@@ -1,0 +1,72 @@
+{
+  "claim_boundary": "Reproduces the public graph, route-charger candidates, deterministic stress tests, Monte Carlo states, robustness tables, sensitivity tables, and final figure assets. The anonymized operating archive is represented only by aggregate compatibility tables and schema-facing variables because private records cannot be redistributed.",
+  "core_scripts": [
+    "scripts/00_stage_existing_bogota_inputs.py",
+    "scripts/01_download_bogota_open_layers.py",
+    "scripts/02_build_bogota_routing_graph.py",
+    "scripts/03_run_seed_routing_experiment.py",
+    "scripts/08_build_trr_assets.py",
+    "scripts/09_build_operational_extensions.py",
+    "scripts/10_build_robustness_and_sensitivity_tables.py"
+  ],
+  "generated_tables": [
+    "table_battery_binding_stress.csv",
+    "table_bogota_air_quality_freight_context.csv",
+    "table_charger_criticality.csv",
+    "table_environment_cost_sensitivity.csv",
+    "table_external_emissions_accounting.csv",
+    "table_external_operational_validation.csv",
+    "table_external_validation_cases.csv",
+    "table_feasibility_failure_by_monte_carlo_state.csv",
+    "table_feasibility_failure_decomposition.csv",
+    "table_freight_economic_screening.csv",
+    "table_graph_coverage_metrics.csv",
+    "table_graph_decision_layer_actions.csv",
+    "table_graph_decision_layer_summary.csv",
+    "table_graph_decision_monte_carlo_actions.csv",
+    "table_graph_decision_monte_carlo_candidates.csv",
+    "table_graph_decision_monte_carlo_summary.csv",
+    "table_learned_feasibility_decoder.csv",
+    "table_malla_vial_integral_attributes.csv",
+    "table_malla_vial_integral_summary.csv",
+    "table_monte_carlo_robustness_ci.csv",
+    "table_monte_carlo_state_distributions.csv",
+    "table_operational_candidate_state_panel.csv",
+    "table_operational_extension_summary.csv",
+    "table_operational_service_energy_sensitivity.csv",
+    "table_safe_policy_candidate_actions.csv",
+    "table_safe_policy_robustness.csv",
+    "table_score_weight_sensitivity.csv",
+    "table_seed_charger_dependency.csv",
+    "table_seed_route_results.csv",
+    "table_seed_route_summary.csv",
+    "table_soft_penalty_comparison.csv",
+    "table_threshold_sensitivity.csv",
+    "table_vehicle_charger_access_assumptions.csv"
+  ],
+  "make_targets": [
+    "make stage-data",
+    "make download-data",
+    "make build-graph",
+    "make run-routing",
+    "make validation",
+    "make trr-figures",
+    "make robustness-tables"
+  ],
+  "reviewer_checks": {
+    "candidate_actions": 360,
+    "energy_feasible_mean_operational_time_min": 32.22,
+    "fastest_feasible_mean_operational_time_min": 30.81,
+    "monte_carlo_states": 300,
+    "safe_graph_decision_empty_feasible_sets": 88,
+    "safe_graph_decision_mean_operational_time_min": 29.5,
+    "safe_graph_decision_unsafe_selected": 0
+  },
+  "scope": "TRR charger-access decision-layer reproducibility package",
+  "source_manifests": [
+    "build_bogota_routing_graph_manifest.json",
+    "download_bogota_open_layers_manifest.json",
+    "seed_routing_experiment_manifest.json",
+    "stage_existing_bogota_inputs_manifest.json"
+  ]
+}

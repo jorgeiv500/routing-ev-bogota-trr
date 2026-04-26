@@ -1,0 +1,2 @@
+case_id,title,problem_family,real_freight_evidence,source_handle,use_in_paper
+anonymized_ev_bogota,Anonymized Bogota operating record,VRPTW/CVRP,"227,272 service records, 56,611 operator records, OD travel-time matrix, fleet and time-window fields",private-archive-case-a,Single-source anonymized validation with depot-proxy stress variants

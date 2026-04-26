@@ -1,0 +1,8 @@
+metric,value,unit
+priority_origin_count,24.0,origins
+priority_origin_pm25_mean,16.35479729375,ug/m3
+priority_origin_pm25_min,14.973126310000001,ug/m3
+priority_origin_pm25_max,18.917026420000003,ug/m3
+road_dust_pm25_share_2023,40.0,percent_total_pm25
+on_road_mobile_pm25_share_2023,28.0,percent_total_pm25
+freight_share_within_mobile_pm25_2023,33.0,percent_mobile_pm25

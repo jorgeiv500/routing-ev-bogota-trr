@@ -1,0 +1,10 @@
+item,base_value,sensitivity,source_or_role
+Vehicle type,Electric urban freight van/truck envelope,Light-medium duty envelope,Screening class
+Usable battery,70 kWh nominal,Payload and SoC stress,Feasibility
+Reserve SoC,15%,10-20%,Hard mask
+Base energy per km,0.24 kWh/km,Payload multiplier 1.0-1.4,Energy proxy
+Connector compatibility,Public fast-charger compatibility assumed,Incompatible sites filtered in scenario use,Charger feasibility
+Charger power,Public fast-charging site class,Waiting-time scenarios instead of live telemetry,Charging access
+Max acceptable wait,15 min,10-30 min,Hard mask and sensitivity
+Return/onward requirement,Reserve-margin proxy in public benchmark,Explicit depot return in future telemetry study,Safety boundary
+Physical truck access,Fast chargers assumed physically accessible to modeled class,Not verified curb-level maneuverability,Planning scenario

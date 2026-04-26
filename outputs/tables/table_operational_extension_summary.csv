@@ -1,0 +1,6 @@
+extension,main_input,main_result
+Depot-proxy dispatch,Anonymized operating archive,68.87/65.43/68.87 h proxy times; 13 vehicles
+Service-access sequence,Safe routes plus loading-zone distance,39.36 min mean sequence; 4.61 min mean access penalty
+Payload and stop-start energy,Executable safe routes,86.00-123.81 kWh; 76.2% CO2e reduction in heavy stress
+Learned feasibility decoder,"108,000 Monte Carlo candidate states",accuracy 0.925; F1 0.951; hard-mask unsafe pass-through 0
+Score-weight sensitivity,Nine safe-score weight combinations,29.32-30.70 min mean time with unchanged hard-mask invalids

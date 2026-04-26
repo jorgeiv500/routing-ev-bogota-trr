@@ -1,0 +1,2 @@
+case,distance_km,ev_energy_kwh,diesel_l,diesel_gal,diesel_co2e_kg,electric_co2e_kg,avoided_co2e_kg,co2e_reduction_pct,diesel_price_cop_per_gal,electricity_price_cop_per_kwh,diesel_cost_cop,electric_cost_cop,cost_savings_cop,cost_reduction_pct,calculation_basis
+Bogota safe graph decision,355.64530140802657,86.00058369801143,42.67743616896318,11.274191215472877,114.24137958638666,18.920128413562512,95.32125117282415,83.4384629439322,9065.0,882.2969,102200.54336826163,75878.04839494602,26322.49497331561,25.755728987141627,24 safe masked route-charger decisions

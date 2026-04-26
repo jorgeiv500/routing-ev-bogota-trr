@@ -1,0 +1,9 @@
+pandas>=2.2
+geopandas>=1.0
+shapely>=2.0
+networkx>=3.0
+numpy>=2.0
+matplotlib>=3.8
+requests>=2.31
+pyogrio>=0.8
+scikit-learn>=1.4

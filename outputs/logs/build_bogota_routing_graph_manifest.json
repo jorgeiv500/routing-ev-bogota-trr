@@ -1,0 +1,9 @@
+{
+  "created_at": "2026-04-24T15:13:15Z",
+  "graph": "data/processed/bogota_drive_graph.pkl",
+  "edges": "data/processed/bogota_drive_edges_directed.geojson",
+  "nodes": "data/processed/bogota_drive_nodes.csv",
+  "chargers": "data/processed/bogota_charger_nodes.csv",
+  "origins": "data/processed/bogota_origin_nodes.csv",
+  "metrics": "outputs/tables/table_graph_coverage_metrics.csv"
+}

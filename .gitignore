@@ -1,0 +1,48 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local downloads and large rebuildable geospatial products.
+data/raw/
+data/processed/*.pkl
+data/processed/*_edges*.geojson
+data/processed/*_routes.geojson
+
+# LaTeX build products.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.spl
+paper/**/*.synctex.gz
+paper/**/*.pdf
+
+# Temporary review screenshots and local visual-inspection exports.
+tmp_sources/
+outputs/figures/*contact_sheet*.png
+outputs/figures/*_review.png
+outputs/figures/main_page_*.png
+outputs/figures/main_pdf_page_*.png
+outputs/figures/trr_page_*.png
+outputs/figures/*final_review*.png
+outputs/figures/*floatbarrier_review*.png
+outputs/figures/*compact_external_review*.png
+outputs/figures/trr_layout_review/
+outputs/figures/fig_[0-9]*
+outputs/figures/fig_bogota_*
+outputs/figures/fig_malla_*
+outputs/figures/fig_seed_*
+outputs/figures/final_*/
+outputs/figures/trr_pdf_review*/
+
+# Manuscript and submission files are kept locally and outside the public data repository.
+paper/
+submission/

@@ -1,0 +1,2 @@
+decoder,train_states,test_states,test_candidates,accuracy,precision,recall,f1,roc_auc,unsafe_predicted_feasible,unsafe_pass_through_with_hard_mask
+Mask-label logistic decoder,240,60,21600,0.9251851851851852,0.9781512605042016,0.9254962011897049,0.9510955090182787,0.9819847344044623,351,0

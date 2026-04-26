@@ -1,0 +1,83 @@
+{
+  "created_at": "2026-04-24T15:23:45+00:00",
+  "verification_date": "2026-04-24",
+  "records": [
+    {
+      "url": "https://datosabiertos.bogota.gov.co/dataset/7a126cd4-ac50-46b4-9b2a-fc89010b2ee8/resource/49f6b645-b4f9-4635-ba78-af1b4e6b374a/download/mallavialintermedia.gpkg",
+      "path": "data/raw/bogota/malla_vial_intermedia_pot.gpkg",
+      "bytes": 5521408,
+      "status": "downloaded",
+      "layer": "malla_vial_intermedia_pot",
+      "role": "official_road_hierarchy",
+      "package": "malla-vial-intermedia-bogota-d-c",
+      "title": "Malla vial intermedia. POT Bogotá D.C.",
+      "license": "Creative Commons Attribution 4.0",
+      "metadata_modified": "2025-12-12T21:09:00.941524",
+      "resource_format": "GPKG"
+    },
+    {
+      "url": "https://datosabiertos.bogota.gov.co/dataset/1f2d0d54-c08c-4042-b9dc-e6571fea5dd3/resource/2eff44e6-222c-4b83-9b30-9aae84f6269e/download/capacidad_electrica.geojson",
+      "path": "data/raw/bogota/capacidad_electrica_pot.geojson",
+      "bytes": 1073972,
+      "status": "downloaded",
+      "layer": "capacidad_electrica_pot",
+      "role": "grid_capacity_proxy",
+      "package": "capacidad-electrica-bogota-d-c",
+      "title": "Capacidad eléctrica. POT Bogotá D.C.",
+      "license": "Creative Commons Attribution 4.0",
+      "metadata_modified": "2022-11-16T19:58:38.472201",
+      "resource_format": "GEOJSON"
+    },
+    {
+      "url": "https://datosabiertos.bogota.gov.co/dataset/a7b9d2f1-c68d-4c58-a225-e2b1450f95fb/resource/da423fdb-350f-4230-8367-53b71c4204e2/download/estado_122024.csv",
+      "path": "data/raw/bogota/estado_superficial_vial.csv",
+      "bytes": 3714891,
+      "status": "downloaded",
+      "layer": "estado_superficial_vial",
+      "role": "road_surface_penalty",
+      "package": "estado-superficial-bogota-d-c",
+      "title": "Estado Superficial. Bogotá D.C",
+      "license": "Creative Commons Attribution 4.0",
+      "metadata_modified": "2025-05-26T20:52:42.884098",
+      "resource_format": "CSV"
+    },
+    {
+      "layer": "malla_vial_integral_sdm",
+      "role": "official_integral_road_network",
+      "url": "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Malla_Vial_Integral_Bogota_D_C/FeatureServer/0",
+      "path": "data/raw/bogota/malla_vial_integral_sdm.geojson",
+      "bytes": 136794189,
+      "feature_count_reported": 136957,
+      "status": "downloaded"
+    },
+    {
+      "layer": "zonas_cargue_descargue",
+      "role": "loading_zone_constraints",
+      "url": "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Zonas_de_Cargue_y_Descargue_Bogot%C3%A1_D_C/FeatureServer/0",
+      "path": "data/raw/bogota/zonas_cargue_descargue.geojson",
+      "bytes": 33727,
+      "feature_count_reported": 143,
+      "status": "downloaded"
+    },
+    {
+      "layer": "conteo_vehiculos_cgt",
+      "role": "traffic_volume_proxy",
+      "url": "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Conteo_Vehiculos_CGT_Bogot%C3%A1_D_C/FeatureServer/0",
+      "path": "data/raw/bogota/conteo_vehiculos_cgt.geojson",
+      "bytes": 5522,
+      "feature_count_reported": 20,
+      "status": "downloaded"
+    },
+    {
+      "layer": "osm_bogota_drive_ways",
+      "role": "operational_routable_road_graph",
+      "url": "https://overpass-api.de/api/interpreter",
+      "path": "data/raw/bogota/osm_bogota_drive_ways.geojson",
+      "raw_path": "data/raw/bogota/osm_bogota_drive_ways_overpass.json",
+      "features": 96524,
+      "bytes": 40307224,
+      "download_method": "single_bbox",
+      "status": "downloaded"
+    }
+  ]
+}

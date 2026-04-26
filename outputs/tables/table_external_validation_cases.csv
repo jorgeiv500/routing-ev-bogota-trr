@@ -1,0 +1,5 @@
+case,setting,real_data,problem_structure,validation_role
+Bogota safe graph decision,Electric urban freight charger access,"Official road graph, UTAM origins, public fast chargers",Graph decision layer with charger actions,Primary implemented benchmark
+Anonymized archive (single-depot),"Anonymized urban routing, one dispatch topology","227,272 service records, 56,611 operator records, OD travel-time matrix",VRPTW/CVRP with time windows,Primary real-data feasibility-state validation
+Anonymized archive (two-depot proxy),Same archive interpreted as two-region dispatch split,"227,272 service records, 56,611 operator records, OD travel-time matrix",Regionalized multi-depot-like VRP proxy,Depot-proxy stress extension
+Anonymized archive (three-depot proxy),Same archive interpreted as three operational regions,"227,272 service records, 56,611 operator records, OD travel-time matrix",Regionalized multi-depot-like VRP proxy,Depot-proxy stress extension
