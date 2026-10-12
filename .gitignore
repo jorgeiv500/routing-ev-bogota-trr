@@ -49,3 +49,8 @@ outputs/figures/trr_pdf_review*/
 # Manuscript and submission files are kept locally and outside the public data repository.
 paper/
 submission/
+
+# Productos pesados de la revisión (se reconstruyen con make r1).
+data/processed/r1/*.parquet
+data/processed/r1/*.pkl
+data/processed/r1/bogota_drive_nodes.csv

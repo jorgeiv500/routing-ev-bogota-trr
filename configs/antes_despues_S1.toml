@@ -1,0 +1,103 @@
+# Paso S1 de la tabla de antes y después (revisión R1, C4; especificación de la fase 2, sección 12).
+# Lógica del envío (02, 03 y 10 del envío) con un solo cambio: la unión de la prioridad corregida.
+# Es configs/repro_envio_2026-04.toml con salidas en work/antes_despues/S1/ y la sección [origins].
+# Uso: ROUTING_EV_CONFIG=configs/antes_despues_S1.toml .venv/bin/python scripts/02_build_bogota_routing_graph.py --r1
+#      y después 03 y 10 con el mismo ROUTING_EV_CONFIG (objetivo `make antes-despues`).
+
+[project]
+name = "routing-ev-bogota"
+verification_date = "2026-04-24"
+map_epsg = 3116
+random_seed = 42
+
+[paths]
+raw_dir = "data/raw/bogota"
+reference_dir = "data/reference/bogota"
+processed_dir = "work/antes_despues/S1/processed"
+figures_dir = "work/antes_despues/S1/figures"
+tables_dir = "work/antes_despues/S1/tables"
+logs_dir = "work/antes_despues/S1/logs"
+# Rutas que 03 y 10 tenían fijas (docs/ y paper/trr/); se redirigen al área de trabajo.
+docs_dir = "work/antes_despues/S1/docs"
+latex_dir = "work/antes_despues/S1/latex"
+
+[download]
+overpass_url = "https://overpass-api.de/api/interpreter"
+bogota_bbox = [4.45, -74.25, 4.85, -73.95] # south, west, north, east
+overpass_timeout_seconds = 180
+
+[[download.ckan_layers]]
+name = "malla_vial_intermedia_pot"
+package = "malla-vial-intermedia-bogota-d-c"
+preferred_formats = ["GPKG", "GeoJSON", "SHP"]
+role = "official_road_hierarchy"
+
+[[download.ckan_layers]]
+name = "capacidad_electrica_pot"
+package = "capacidad-electrica-bogota-d-c"
+preferred_formats = ["GEOJSON", "GPKG", "SHP"]
+role = "grid_capacity_proxy"
+
+[[download.ckan_layers]]
+name = "estado_superficial_vial"
+package = "estado-superficial-bogota-d-c"
+preferred_formats = ["CSV", "SHP", "GeoJSON"]
+role = "road_surface_penalty"
+
+[[download.arcgis_layers]]
+name = "malla_vial_integral_sdm"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Malla_Vial_Integral_Bogota_D_C/FeatureServer/0"
+role = "official_integral_road_network"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "zonas_cargue_descargue"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Zonas_de_Cargue_y_Descargue_Bogot%C3%A1_D_C/FeatureServer/0"
+role = "loading_zone_constraints"
+
+[[download.arcgis_layers]]
+name = "conteo_vehiculos_cgt"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Conteo_Vehiculos_CGT_Bogot%C3%A1_D_C/FeatureServer/0"
+role = "traffic_volume_proxy"
+
+[local_inputs]
+utam_shapefile_zip = "data/reference/bogota/utam_shapefile.zip"
+utam_shapefile_dir = "data/reference/bogota/utam_shp/UTAM2023"
+priority_scores = "data/reference/bogota/priority_utam_scores.csv"
+priority_geometry = "data/reference/bogota/priority_utam.geojson"
+temporal_attention = "data/reference/bogota/temporal_attention_by_utam.csv"
+utam_social_vulnerability = "data/reference/bogota/utam_social_vulnerability.csv"
+utam_travel_time_matrix = "data/reference/bogota/utam_travel_time_matrix.csv"
+venue_priority = "data/reference/bogota/venue_priority_utam.csv"
+level1_targets = "data/reference/bogota/level1_targets_by_utam.csv"
+current_fast_sites = "data/reference/bogota/bogota_public_fast_sites_current.csv"
+official_ev_growth = "data/reference/bogota/bogota_official_ev_growth.csv"
+
+[routing]
+candidate_origin_count = 24
+destination_charger_count = 5
+osm_speed_kph_default = 25.0
+van_battery_kwh = 70.0
+usable_battery_fraction = 0.85
+soc_min_fraction = 0.15
+base_consumption_kwh_per_km = 0.24
+traffic_peak_multiplier = 1.35
+slope_energy_multiplier_per_pct = 0.025
+loading_zone_bonus_min = 4.0
+charger_detour_penalty_min = 8.0
+
+[figures]
+style = "jtg_horizontal"
+rotation_degrees = -28.0
+warm_palette = ["#20323e", "#58707a", "#d9ceb5", "#db8a65", "#9c3d3c"]
+diverging_palette = ["#274060", "#86a5b3", "#f6f1e8", "#df9b72", "#972d2d"]
+
+# Mismas 24 UTAM por puntaje, mismo grafo y mismo acople que el envío; solo cambia la unión.
+[origins]
+mode = "legacy_fixed"
+graph_exclude_highway = []
+graph_scope = "full"
+
+# C12: en el flujo de la revisión, 10 no lee la tabla que escribe 09.
+[energy]
+envio_heavy_payload_row_from_09 = false

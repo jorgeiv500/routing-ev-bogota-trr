@@ -445,14 +445,17 @@ def build_threshold_sensitivity_table(tables_dir: Path) -> pd.DataFrame:
     return table
 
 
-def build_environment_sensitivity_table(tables_dir: Path) -> pd.DataFrame:
+def build_environment_sensitivity_table(tables_dir: Path, cfg: dict | None = None) -> pd.DataFrame:
     safe = pd.read_csv(tables_dir / "table_seed_route_results.csv")
     safe = safe.loc[safe["strategy"].eq("safe_masked_policy")].copy()
     distance_km = float(safe["distance_km"].sum())
     base_energy = float(safe["energy_kwh"].sum())
     heavy_energy = base_energy
+    # Revisión R1 (C12, D13): con energy.envio_heavy_payload_row_from_09 = false no se lee la tabla
+    # que escribe 09 y la fila de carga pesada sale. Sin la clave (envío), todo sigue igual.
+    use_09 = bool((cfg or {}).get("energy", {}).get("envio_heavy_payload_row_from_09", True))
     sensitivity_path = tables_dir / "table_operational_service_energy_sensitivity.csv"
-    if sensitivity_path.exists():
+    if use_09 and sensitivity_path.exists():
         sensitivity = pd.read_csv(sensitivity_path)
         heavy = sensitivity.loc[sensitivity["scenario"].eq("Heavy payload stress")]
         if not heavy.empty:
@@ -463,6 +466,8 @@ def build_environment_sensitivity_table(tables_dir: Path) -> pd.DataFrame:
         ("Heavy-payload base factors", heavy_energy, 0.12, 0.220, 882.2969, 9065.0),
         ("Optimistic", base_energy, 0.16, 0.120, 700.0, 11000.0),
     ]
+    if not use_09:
+        scenarios = [row for row in scenarios if row[0] != "Heavy-payload base factors"]
     rows = []
     for scenario, electric_energy, diesel_l_per_km, grid_factor, electricity_price, diesel_price in scenarios:
         diesel_gal = distance_km * diesel_l_per_km / GAL_TO_L
@@ -807,7 +812,7 @@ def main() -> int:
     mc_ci = build_monte_carlo_ci_table(tables_dir)
     battery_stress = build_battery_binding_stress_table(tables_dir, cfg)
     build_threshold_sensitivity_table(tables_dir)
-    environment = build_environment_sensitivity_table(tables_dir)
+    environment = build_environment_sensitivity_table(tables_dir, cfg)
     assumptions = build_assumptions_table(tables_dir, cfg)
     write_latex_tables(
         trr_dir / "generated_review_defense_tables.tex",
