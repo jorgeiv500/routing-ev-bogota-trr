@@ -16,24 +16,38 @@ logs_dir = "outputs/logs"
 overpass_url = "https://overpass-api.de/api/interpreter"
 bogota_bbox = [4.45, -74.25, 4.85, -73.95] # south, west, north, east
 overpass_timeout_seconds = 180
+# Claves añadidas en la revisión R1 (C2). Sin ellas, 01 se comporta como en el envío.
+user_agent = "routing-ev-reproducibility/1.0 (research)"
+# Respaldo con soporte de consultas históricas [date:] (verificado el 2026-10-12).
+overpass_fallback_urls = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+# Fecha del manifiesto de la descarga original (outputs/logs/download_bogota_open_layers_manifest.json).
+osm_snapshot_date = "2026-04-24T15:23:45Z"
+# El manifiesto fechado se escribe en raw_dir; no se sobrescribe el de outputs/logs.
+write_logs_manifest = false
+ckan_retries = 3
+ckan_retry_wait_seconds = 60
 
 [[download.ckan_layers]]
 name = "malla_vial_intermedia_pot"
 package = "malla-vial-intermedia-bogota-d-c"
 preferred_formats = ["GPKG", "GeoJSON", "SHP"]
 role = "official_road_hierarchy"
+# URL directa del manifiesto de abril de 2026; solo se usa si package_show no responde.
+fallback_resource_url = "https://datosabiertos.bogota.gov.co/dataset/7a126cd4-ac50-46b4-9b2a-fc89010b2ee8/resource/49f6b645-b4f9-4635-ba78-af1b4e6b374a/download/mallavialintermedia.gpkg"
 
 [[download.ckan_layers]]
 name = "capacidad_electrica_pot"
 package = "capacidad-electrica-bogota-d-c"
 preferred_formats = ["GEOJSON", "GPKG", "SHP"]
 role = "grid_capacity_proxy"
+fallback_resource_url = "https://datosabiertos.bogota.gov.co/dataset/1f2d0d54-c08c-4042-b9dc-e6571fea5dd3/resource/2eff44e6-222c-4b83-9b30-9aae84f6269e/download/capacidad_electrica.geojson"
 
 [[download.ckan_layers]]
 name = "estado_superficial_vial"
 package = "estado-superficial-bogota-d-c"
 preferred_formats = ["CSV", "SHP", "GeoJSON"]
 role = "road_surface_penalty"
+fallback_resource_url = "https://datosabiertos.bogota.gov.co/dataset/a7b9d2f1-c68d-4c58-a225-e2b1450f95fb/resource/da423fdb-350f-4230-8367-53b71c4204e2/download/estado_122024.csv"
 
 [[download.arcgis_layers]]
 name = "malla_vial_integral_sdm"
@@ -50,6 +64,71 @@ role = "loading_zone_constraints"
 name = "conteo_vehiculos_cgt"
 url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Conteo_Vehiculos_CGT_Bogot%C3%A1_D_C/FeatureServer/0"
 role = "traffic_volume_proxy"
+
+# Capas nuevas de la SDM (revisión R1, C2). Contexto y datos para la fase 2; el envío no las usa.
+[[download.arcgis_layers]]
+name = "sdm_infra_recarga_202603"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/SHP_202603_InfraRecarga/FeatureServer/0"
+role = "official_charging_sites_2026_03"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_infra_recarga_202503"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/SHP_202503_InfraRecarga/FeatureServer/0"
+role = "official_charging_sites_2025_03_connectors_by_type_and_power"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_estaciones_carga_202506"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Estaciones_de_carga_202506/FeatureServer/0"
+role = "official_charging_points_2025_06"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_velocidades_waze_202509_promhab"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Velocidades_Waze_Bogota_Septiembre_2025_promhab_WFL1/FeatureServer/0"
+role = "measured_hourly_speeds_waze_2025_09"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_corredor_carga"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/corredor_carga/FeatureServer/0"
+role = "freight_corridors"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_zonas_restriccion_circulacion"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Zonas_Restric_Circulacion/FeatureServer/0"
+role = "freight_circulation_restriction_zones"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_zonas_cargue_descargue_existentes"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Zona_de_Cargue_y_Descargue_Existentes/FeatureServer/0"
+role = "loading_zones_existing_points"
+page_size = 2000
+
+[[download.arcgis_layers]]
+name = "sdm_zonas_cargue_descargue_implementadas"
+url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services/Zonas_de_cargue_y_descargue_implementadas_WFL1/FeatureServer/0"
+role = "loading_zones_implemented_points"
+page_size = 2000
+
+# Bitcarrier: solo catálogo (conteo de registros y campos). La descarga depende de una decisión.
+[[download.arcgis_catalogs]]
+name = "velocidades_bitcarrier"
+services_url = "https://services2.arcgis.com/NEwhEo9GGSHXcRXV/arcgis/rest/services"
+service_prefix = "Velocidades_Bitcarrier_"
+role = "measured_speed_variability_catalog_only"
+download_records = false
+
+# Modelo de elevación Copernicus GLO-30 (bucket público). Teselas que cubren bogota_bbox.
+[download.dem]
+dataset = "Copernicus DEM GLO-30"
+base_url = "https://copernicus-dem-30m.s3.amazonaws.com"
+subdir = "dem"
+role = "elevation_for_edge_grade"
+tiles = ["Copernicus_DSM_COG_10_N04_00_W075_00_DEM", "Copernicus_DSM_COG_10_N04_00_W074_00_DEM"]
 
 [local_inputs]
 utam_shapefile_zip = "data/reference/bogota/utam_shapefile.zip"
