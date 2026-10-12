@@ -130,6 +130,26 @@ subdir = "dem"
 role = "elevation_for_edge_grade"
 tiles = ["Copernicus_DSM_COG_10_N04_00_W075_00_DEM", "Copernicus_DSM_COG_10_N04_00_W074_00_DEM"]
 
+# FABDEM (Copernicus GLO-30 sin edificios ni árboles; Hawker et al. 2022). Etapa 1, decisión D23
+# (especificación 4b). Página oficial verificada el 12 oct. 2026: data.bris.ac.uk, versión V1-2 (enero de
+# 2023; la V1-0 de 2021 es el conjunto 25wfy0f9ukoge2gs7a5mqpq2j7 que cita la especificación). Se usa la V1-2
+# porque es la vigente y corrige la etiqueta AREA_OR_POINT a "Point" (readme). DOI de los dos conjuntos
+# verificados en DataCite; DOI del artículo en Crossref. Licencia CC BY-NC-SA 4.0 (no comercial; readme y
+# license.txt del conjunto). El bloque N00W080-N10W070 pesa 2.016.460.677 bytes: 13a extrae por rangos HTTP
+# solo las dos teselas de 1 x 1 grado que cubren el recuadro.
+[download.dem_fabdem]
+dataset = "FABDEM V1-2"
+doi = "10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn"
+paper_doi = "10.1088/1748-9326/ac4d4f"
+license = "CC BY-NC-SA 4.0"
+base_url = "https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn"
+zip_name = "N00W080-N10W070_FABDEM_V1-2.zip"
+tiles = ["N04W075_FABDEM_V1-2", "N04W074_FABDEM_V1-2"]
+extra_files = ["readme.txt", "license.txt"]
+subdir = "dem_fabdem"
+retries = 4
+retry_wait_seconds = 20
+
 [local_inputs]
 utam_shapefile_zip = "data/reference/bogota/utam_shapefile.zip"
 utam_shapefile_dir = "data/reference/bogota/utam_shp/UTAM2023"
@@ -170,7 +190,8 @@ figures_dir = "outputs/r1/figures"
 logs_dir = "outputs/r1/logs"
 # Tabla de antes y después (especificación de la fase 2, sección 12). S0 es la reproducción del
 # envío de C3; S1 y S2 salen de configs/antes_despues_S1.toml y configs/antes_despues_S2.toml.
-before_after_dirs = { S0 = "work/repro_envio", S1 = "work/antes_despues/S1", S2 = "work/antes_despues/S2" }
+# S2b (etapa 1): S2 con el grafo sin vías exclusivas de buses (configs/antes_despues_S2b.toml).
+before_after_dirs = { S0 = "work/repro_envio", S1 = "work/antes_despues/S1", S2 = "work/antes_despues/S2", S2b = "work/antes_despues/S2b" }
 
 # Orígenes y grafo (C4; D1, D2; especificación, sección 2). Solo con `02 --r1`.
 [origins]
@@ -180,6 +201,14 @@ before_after_dirs = { S0 = "work/repro_envio", S1 = "work/antes_despues/S1", S2 
 mode = "dc_all"
 municipality_code = 11001            # Bogotá D.C. en UTAM2023 (campo MUNCodigo); D1
 graph_exclude_highway = ["raceway"]  # especificación, sección 2: las pistas de carreras salen del grafo
+# Etapa 1 (especificación 3b): vías de uso exclusivo de buses (TransMilenio) fuera del grafo. 02 lee las
+# etiquetas del JSON crudo de Overpass (el GeoJSON no trae access, bus ni psv). Una vía sale si cumple
+# alguno de estos criterios, en orden: highway = busway; service = bus; cerrada al tráfico general
+# (access o motor_vehicle = no) con bus o psv permitido; cerrada al tráfico general y con "transmilenio"
+# en el nombre (supuesto de implementación: carriles BRT sin etiqueta bus ni psv). Registro en
+# outputs/r1/tables/table_graph_bus_only_exclusions.csv.
+graph_exclude_bus_only = true
+bus_only_rules = { highway = ["busway"], service = ["bus"], closed_keys = ["access", "motor_vehicle"], closed_values = ["no"], permit_tags = { bus = ["yes", "designated"], psv = ["yes", "designated", "bus"] }, name_pattern = "transmilenio" }
 graph_scope = "largest_scc"          # D1: se trabaja en la mayor componente fuertemente conexa
 max_snap_distance_m = 500.0          # D1: umbral de acople aprobado (supuesto de decisión, no dato)
 # Estrato de carga (D2): UTAM que contiene una zona de cargue (capas existentes o implementadas de la
@@ -204,7 +233,13 @@ max_snap_distance_m = 500.0              # mismo umbral que los orígenes (D1)
 dc_connector_fields_kw = { GBT_DC__15 = 15.0, GBT_DC__30 = 30.0, GBT_DC__40 = 40.0, CCS_1__50_ = 50.0, CCS_1__60_ = 60.0, CCS_2__50_ = 50.0, CCS_2__60_ = 60.0 }
 # Campos DC cuyo nombre truncado no deja leer la potencia; 11 falla si alguno trae conectores.
 dc_connector_fields_unknown_power = ["Chademo__5", "Combo_1__4"]
-# Sitio sin potencia DC en la capa de 2025: supuesto de escenario (especificación, sección 8).
+# D24 (especificación 4b, etapa 1): estándar de cada campo DC. La potencia base P_s sale solo de los
+# campos sin ambigüedad (CCS de 50 y 60 kW). Los campos GB/T pueden estar truncados (GBT_DC__15 puede ser
+# 15 o 150 kW; la prensa reporta 75 kW o de 60 a 100 kW para la ODT): su potencia es desconocida.
+dc_connector_standard = { GBT_DC__15 = "GBT", GBT_DC__30 = "GBT", GBT_DC__40 = "GBT", CCS_1__50_ = "CCS", CCS_1__60_ = "CCS", CCS_2__50_ = "CCS", CCS_2__60_ = "CCS" }
+power_base_standards = ["CCS"]
+gbt_power_sensitivity_kw = [15.0, 75.0, 150.0]  # D24: sensibilidad de la potencia GB/T (supuesto de escenario)
+# Sitio sin potencia CCS de dato (sin emparejar en 2025 o solo con GB/T): supuesto de escenario (especificación, sección 8; D24).
 fallback_power_kw = 50.0
 fallback_power_sensitivity_kw = [30.0, 150.0]
 # Horario "Sin información": abierto 24 h en la base y de 6:00 a 22:00 en la sensibilidad (supuesto de escenario).
@@ -244,6 +279,28 @@ test_path_networks = ["N5", "DC2026"]
 # C12: en el flujo de la revisión, 10 no lee la tabla que escribe 09 (fila "Heavy-payload base factors").
 envio_heavy_payload_row_from_09 = false
 
+# Etapa 1, D23 (especificación 4b): validación del DEM sin edificios (FABDEM) frente al de superficie
+# (Copernicus). La lee scripts/13b_compare_dem_models.py; 14 toma el veredicto de su tabla.
+[energy.dem_validation]
+candidate = "fabdem"
+reference = "copernicus"
+sabana_classes = ["trunk", "primary"]
+# Techo de la sabana para el criterio 1 (alturas FABDEM sin suavizar de los dos nodos de la arista). Supuesto
+# de validación: la moda de las alturas de nodo está entre 2.540 y 2.570 m y el conteo cae a la mitad hacia
+# 2.580 m (histograma de 10 m en el registro de la etapa 1). No hay una altura oficial verificada de la sabana
+# en el repositorio. Sensibilidad con otros techos.
+sabana_max_node_elevation_m = 2600.0
+sabana_ceiling_sensitivity_m = [2580.0, 2620.0, 2650.0]
+# Criterio 1: la especificación pide una pendiente media "cercana a cero" sin número. Umbral fijado por el
+# analista (decisión registrable por el editor): 1,0 % de pendiente media absoluta por longitud.
+max_mean_abs_grade = 0.010
+# Criterio 2 (coherencia, sin altura oficial de referencia): un modelo sin edificios ni árboles no debe
+# quedar por encima del de superficie en los orígenes (tolerancia de 1 m) y la diferencia mediana debe ser
+# del orden del error vertical de los DEM. Supuestos de validación.
+reference_tolerance_m = 1.0
+min_share_origins_candidate_below_reference = 0.90
+max_median_abs_origin_diff_m = 5.0
+
 [figures]
 style = "jtg_horizontal"
 rotation_degrees = -28.0
@@ -255,10 +312,11 @@ diverging_palette = ["#274060", "#86a5b3", "#f6f1e8", "#df9b72", "#972d2d"]
 # scripts/12b_build_bitcarrier_day_ratios.py. Waze es un promedio de día hábil de septiembre de 2025 y
 # Bitcarrier es de 2022: ninguno de los dos calibra flujos de 2026.
 [traffic]
-# Red del envío reconstruida en C3 (idéntica a la de abril de 2026). Clave de arista: (u, v) con las
-# claves de nodo por coordenadas de 02; no cambian si se quitan aristas o se restringe a la componente fuerte.
-# También acepta el GeoParquet de 02 --r1 (data/processed/r1/bogota_drive_edges_directed.parquet).
-edges_geojson = "work/repro_envio/processed/bogota_drive_edges_directed.geojson"
+# Etapa 1 (especificación 3b): GeoParquet de 02 --r1 (mayor componente fuerte, sin raceway ni vías
+# exclusivas de buses), para que `make r1` no dependa de work/. Clave de arista: (u, v) con las claves de
+# nodo por coordenadas de 02. Hasta el bloque B apuntaba a la red del envío reconstruida en C3
+# (work/repro_envio/processed/bogota_drive_edges_directed.geojson).
+edges_geojson = "data/processed/r1/bogota_drive_edges_directed.parquet"
 output_dir = "data/processed/r1"
 tables_dir = "outputs/r1/tables"
 logs_dir = "outputs/r1/logs"
@@ -321,3 +379,118 @@ holidays = [
   2022-12-08, 2022-12-25,
 ]
 coherence_min_shared_m = 200.0  # supuesto: aristas compartidas mínimas para comparar un tramo Waze y un corredor
+
+# ---------------------------------------------------------------------------------------------
+# Etapa 1 (12 de octubre de 2026): conjunto único de candidatos (C5), motor del experimento (C6 a C8,
+# C19) y tablas de RQ1, RQ2 y antes y después (C13). Especificación de la fase 2, secciones 5 a 8 y 12.
+# ---------------------------------------------------------------------------------------------
+
+# Conjunto único de candidatos (C5; especificación, sección 5). Lo arma scripts/14_build_candidate_set.py.
+[candidates]
+networks = ["N5", "DC2025", "DC2026"]
+# Horas de los análisis deterministas (especificación, sección 6: de 6 a 20). El Monte Carlo usa un subconjunto.
+hours = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+# Modelo principal de energía: "auto" toma el veredicto de 13b (table_dem_validation.csv; regla de la
+# especificación 4b). Valores posibles: "auto", "flat", "grade_fabdem", "grade_copernicus".
+energy_main_model = "auto"
+
+# Motor del experimento (C6 a C8, C19; especificación, secciones 6 a 8). Lo corre
+# scripts/15_run_feasibility_ranking_experiment.py; las tablas de RQ1 y RQ2 las arma scripts/16.
+[experiment]
+networks = ["N5", "DC2025", "DC2026"]
+seed = 20261012                 # semilla del Monte Carlo de S5 (números aleatorios comunes)
+n_states = 1000                 # especificación, sección 6
+convergence_states = [100, 300, 1000]
+# Especificación 3, punto 4: en estos primeros estados se recalculan los caminos con el tráfico del día (15b).
+path_reoptimization_states = 50
+state_block = 25                # estados por bloque vectorizado (solo memoria y tiempo; no cambia resultados)
+mc_hours = [7, 10, 13, 16, 19]  # especificación, sección 6
+decision_minute_offset = 0.0    # supuesto: la decisión se toma a la hora en punto
+# Vehículo (D14; literatura.md 1.4). La batería y la reserva son las del envío; b es SoC sobre la capacidad nominal.
+battery_kwh = 70.0              # literatura (62 a 75 kWh en flotas medidas); la fracción utilizable 0,85 no entra en la factibilidad (especificación, sección 7)
+soc_reserve = 0.15              # b_min, supuesto de escenario
+soc_levels = [0.18, 0.20, 0.22, 0.25, 0.30, 0.40, 0.60]  # factor de diseño (D12), supuesto de escenario
+wait_max_min = 15.0             # W barra (especificación, sección 7), supuesto de escenario
+hours_scenario = "base"         # horario faltante: "base" = abierto 24 h; "sensitivity" = de 6:00 a 22:00 (C15)
+# Fallas por conector (D12): independientes, persistentes dentro de un estado. 0,27 = 1 - 0,733 redondeado
+# (Rempel et al. 2024: 73,3 % de puertos CCS funcionales en el Área de la Bahía); 0,05 y 0,15 son escenarios.
+q_levels = [0.05, 0.15, 0.27]
+q_base = 0.27
+# Cola M/M/c por sitio (C19; Yang et al. 2017; Keskin et al. 2019). Ocupación rho: supuesto de escenario.
+rho_levels = [0.3, 0.6, 0.85]
+rho_base = 0.6
+# Diseño de los niveles de q y rho: "oat" = uno a la vez sobre la base (q con rho base; rho con q base).
+level_design = "oat"
+session_energy_kwh = 40.0       # Hecht, Figgener y Sauer 2022 (carga rápida en Alemania, unos 40 kWh por evento); sin datos de furgones
+# Decisión de diseño de la revisión R1 (12 oct.): los servidores de la cola de un sitio en un estado son los conectores DC
+# que funcionan en ese estado, no c_s. lambda = rho c_s mu se fija con la capacidad nominal; si lambda >= c' mu
+# la cola está saturada: espera infinita, no factible por espera, y se cuenta aparte como causa "saturated".
+# Con cero conectores funcionales el sitio está caído.
+queue_servers = "functional"
+# En el puntaje de la penalización suave, una cola inestable se trata como esta espera (min). Supuesto de implementación.
+unstable_queue_wait_score_min = 1.0e6
+# Reglas (especificación, sección 8). Compuesta original del envío: T + W + 4 E + 120 R, R = max(0, 0,20 - margen).
+composite_energy_weight_min_per_kwh = 4.0
+composite_risk_weight_min = 120.0
+composite_risk_margin = 0.20
+soft_penalty_m = [10.0, 30.0, 60.0, 120.0]
+# Orden de causas del diagnóstico unfiltered fastest y de la penalización suave (primera restricción violada).
+# "saturated": la cola del sitio no es estable con los conectores que funcionan (decisión de diseño de la revisión R1).
+diagnostic_cause_order = ["down", "closed", "battery", "saturated", "wait"]
+# Orden de la descomposición de los conjuntos vacíos (secuencial): batería, horario, sitio caído, cola saturada,
+# espera mayor que W barra. El motor solo admite este orden.
+empty_cause_order = ["battery", "closed", "down", "saturated", "wait"]
+# Desempate en todas las reglas (decisión de diseño de la revisión R1): criterio, luego menor T, luego menor energía, luego
+# orden fijo (sitio en el orden de la red; modo de camino distancia, energía, tiempo). Dos valores empatan si
+# difieren en esta tolerancia o menos (minutos, kWh o km según el criterio). Supuesto de implementación.
+tie_tolerance = 1.0e-9
+# Tráfico del día (especificación 3b): razón Bitcarrier recortada a los percentiles 1 y 99 de su hora; corredor
+# sin dato ese día y aristas sin corredor: mediana del día y la hora. Base: días hábiles de 2022 (225; ver la clave siguiente).
+bitcarrier_clip_percentiles = [1.0, 99.0]
+# Cinco días hábiles de 2022 no tienen ningún dato Bitcarrier en alguna hora del Monte Carlo (caída del registro:
+# 29 jun. a las 7; 30 jun., 22 feb., 8 sep. y 20 oct. a mediodía). Se sortea el día completo, así que solo
+# entran los días con dato en todas las horas del Monte Carlo. Supuesto de implementación.
+bitcarrier_require_all_mc_hours = true
+# Histogramas del regret (para el percentil 95): ancho de clase y número de clases.
+regret_time_bin_min = 0.01
+regret_time_bins = 30000
+regret_energy_bin_kwh = 0.0005
+regret_energy_bins = 30000
+
+# Bootstrap pareado sobre estados (scripts/16).
+[experiment.bootstrap]
+n = 2000
+seed = 20261013
+confidence = 0.95
+
+# Antes y después (C13; especificación, sección 12). S3 y S4 con el motor nuevo. Los valores del envío no
+# tienen fuente: se rotulan como supuestos del envío.
+[before_after]
+steps_new_engine = ["S3", "S4"]
+dominant_rule_soc = 0.85        # [routing].usable_battery_fraction: con este SoC el envío elegía el sitio "dominante"
+
+[before_after.S3]
+description = "Orígenes de D.C., conjunto único de candidatos, red N5, energía plana de 0,24 kWh/km, supuestos de Monte Carlo del envío y min(T+W)"
+seed = 42                       # [project].random_seed del envío
+n_states = 300                  # como el envío
+soc_uniform = [0.22, 0.85]      # supuesto del envío
+traffic_lognormal_sigma = 0.16  # supuesto del envío (multiplicador común)
+traffic_clip = [0.75, 1.55]     # supuesto del envío
+outage_base = 0.08              # supuesto del envío (falla por sitio)
+outage_low_soc_extra = 0.12     # supuesto del envío (acople SoC-falla)
+low_soc_threshold = 0.35        # supuesto del envío
+dominant_extra_outage = 0.18    # supuesto del envío (sitio dominante)
+wait_gamma_shape = 1.6          # supuesto del envío
+wait_gamma_scale_min = 3.2      # supuesto del envío
+dominant_wait_extra_min = 6.0   # supuesto del envío
+# Orden en que 03 recorre los sitios al sortear caídas y esperas: sus nombres del envío en orden alfabético
+# (Alhambra, Calle 97, Modelia, Salitre, San Andresito de La 38). Con este orden y la semilla de arriba, S3
+# usa los mismos 300 estados que S2 y S2b (comprobado contra work/antes_despues/S2b; ronda_3_etapa1.md, sección 8).
+envio_draw_order = ["N5-03", "N5-01", "N5-02", "N5-05", "N5-04"]
+
+[before_after.S4]
+description = "S3 con fallas independientes por conector (q base) y SoC como factor de diseño; todavía N5, tráfico supuesto, esperas del envío y energía plana; mismo multiplicador y mismas esperas que S3 en cada estado"
+# S4 toma de S3 (semilla [before_after.S3].seed) el multiplicador de tráfico y las esperas de cada estado; las fallas
+# por conector salen de un flujo aparte con esta semilla. Supuesto de implementación.
+failure_seed = 43
+n_states = 300

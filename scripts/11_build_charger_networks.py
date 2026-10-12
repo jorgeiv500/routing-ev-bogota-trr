@@ -154,7 +154,20 @@ def load_2025(raw_dir: Path, ch_cfg: dict) -> tuple[gpd.GeoDataFrame, list[str],
     layer["n_dc_typed"] = counts[dc_fields].sum(axis=1)
     layer["n_ac_typed"] = counts[ac_fields].sum(axis=1)
     power = pd.DataFrame({field: np.where(counts[field] > 0, kw, np.nan) for field, kw in dc_known.items()})
-    layer["p_dc_max_kw"] = power.max(axis=1)
+    # Lectura nominal del nombre de campo (bloque A): se conserva como registro.
+    layer["p_dc_max_kw_nominal"] = power.max(axis=1)
+    # D24 (especificación 4b): la potencia base sale solo de campos sin ambigüedad. Los campos GB/T
+    # pueden estar truncados (GBT_DC__15 puede ser 15 o 150 kW): su potencia es desconocida.
+    standard = dict(ch_cfg["dc_connector_standard"])
+    unknown_std = [field for field in dc_known if field not in standard]
+    if unknown_std:
+        raise KeyError(f"Campos DC sin estándar en chargers.dc_connector_standard: {unknown_std}")
+    base_std = {str(s) for s in ch_cfg["power_base_standards"]}
+    base_fields = [field for field in dc_known if standard[field] in base_std]
+    layer["p_dc_max_kw"] = power[base_fields].max(axis=1) if base_fields else np.nan
+    for std in sorted(set(standard.values())):
+        fields = [field for field in dc_known if standard[field] == std]
+        layer[f"n_{std.lower()}_connectors"] = counts[fields].sum(axis=1)
     layer["dc_types"] = [
         ";".join(f"{field}:{int(counts.at[idx, field])}" for field in dc_fields if counts.at[idx, field] > 0)
         for idx in layer.index
@@ -236,6 +249,9 @@ def match_2026_to_2025(l26: gpd.GeoDataFrame, l25: gpd.GeoDataFrame, ch_cfg: dic
                     "Cantidad_t_2025": b.at[jdx, "Cantidad_t"],
                     "n_dc_typed_2025": b.at[jdx, "n_dc_typed"],
                     "p_dc_max_kw_2025": b.at[jdx, "p_dc_max_kw"],
+                    "p_dc_max_kw_nominal_2025": b.at[jdx, "p_dc_max_kw_nominal"],
+                    "n_ccs_connectors_2025": b.at[jdx, "n_ccs_connectors"],
+                    "n_gbt_connectors_2025": b.at[jdx, "n_gbt_connectors"],
                     "dc_types_2025": b.at[jdx, "dc_types"],
                 }
             )
@@ -284,12 +300,41 @@ def match_n5_to_2026(n5: pd.DataFrame, l26: gpd.GeoDataFrame, ch_cfg: dict, epsg
 # Redes
 # --------------------------------------------------------------------------------------------
 
-def _site_rows_dc2025(l25: gpd.GeoDataFrame, price_zero_missing: bool) -> list[dict]:
+def _power_fields(p_base: float, n_ccs: float, n_gbt: float, has_data: bool, ch_cfg: dict, status_data: str, status_assumed: str) -> dict:
+    """D24: potencia base P_s y sensibilidad GB/T.
+
+    Base: potencia máxima de los conectores CCS (campos sin ambigüedad). Si el sitio no tiene CCS
+    con dato, P_s = chargers.fallback_power_kw (supuesto rotulado). Sensibilidad: los conectores GB/T
+    toman cada valor de chargers.gbt_power_sensitivity_kw y P_s = max(CCS, GB/T).
+    """
+    fallback = float(ch_cfg["fallback_power_kw"])
+    has_ccs = bool(has_data and pd.notna(p_base))
+    row = {
+        "p_s_kw": float(p_base) if has_ccs else fallback,
+        "p_s_status": status_data if has_ccs else status_assumed,
+        "n_ccs_connectors": float(n_ccs) if has_data else np.nan,
+        "n_gbt_connectors": float(n_gbt) if has_data else np.nan,
+    }
+    for kw in ch_cfg["gbt_power_sensitivity_kw"]:
+        if has_data and n_gbt and n_gbt > 0:
+            value = max(float(p_base), float(kw)) if has_ccs else float(kw)
+        else:
+            value = row["p_s_kw"]
+        row[f"p_s_kw_gbt{int(kw)}"] = value
+    return row
+
+
+def _site_rows_dc2025(l25: gpd.GeoDataFrame, price_zero_missing: bool, ch_cfg: dict) -> list[dict]:
     rows = []
     for _, site in l25.loc[l25["n_dc_typed"] > 0].iterrows():
         price = float(site["Precio____"]) if pd.notna(site["Precio____"]) else np.nan
         if price_zero_missing and price == 0:
             price = np.nan
+        power = _power_fields(
+            site["p_dc_max_kw"], site["n_ccs_connectors"], site["n_gbt_connectors"], True, ch_cfg,
+            "dato: potencia máxima de los conectores CCS (capa 2025; D24)",
+            "supuesto: el sitio solo tiene GB/T, de potencia desconocida (D24)",
+        )
         rows.append(
             {
                 "network": "DC2025",
@@ -304,8 +349,8 @@ def _site_rows_dc2025(l25: gpd.GeoDataFrame, price_zero_missing: bool) -> list[d
                 "c_s": int(site["n_dc_typed"]),
                 "c_s_status": "dato: conectores DC por tipo (capa 2025)",
                 "fast_count_layer_field": int(site["Cargador_1"]),
-                "p_s_kw": float(site["p_dc_max_kw"]),
-                "p_s_status": "dato: potencia DC máxima leída del nombre del campo (capa 2025)",
+                **power,
+                "p_s_kw_nominal_bloqueA": float(site["p_dc_max_kw_nominal"]),
                 "dc_types_2025": site["dc_types"],
                 "hours_text": _clean_text(site["Horario"]),
                 "price_cop_per_kwh": price,
@@ -316,21 +361,25 @@ def _site_rows_dc2025(l25: gpd.GeoDataFrame, price_zero_missing: bool) -> list[d
 
 
 def _site_rows_dc2026(l26: gpd.GeoDataFrame, matches: pd.DataFrame, ch_cfg: dict) -> list[dict]:
-    fallback = float(ch_cfg["fallback_power_kw"])
     by_fid = matches.set_index("fid_2026")
     rows = []
     for _, site in l26.loc[l26["Cargador_1"] > 0].iterrows():
         match = by_fid.loc[int(site["FID"])]
-        has_power = bool(match["matched"]) and pd.notna(match.get("p_dc_max_kw_2025")) and float(match.get("n_dc_typed_2025", 0) or 0) > 0
+        has_dc_2025 = bool(match["matched"]) and float(match.get("n_dc_typed_2025", 0) or 0) > 0
         price = float(site["Precio____"]) if pd.notna(site["Precio____"]) else np.nan
         if bool(ch_cfg["price_zero_is_missing"]) and price == 0:
             price = np.nan
-        if has_power:
-            p_status = "dato: potencia DC máxima del sitio emparejado en 2025"
+        if has_dc_2025:
+            assumed = "supuesto: el sitio emparejado en 2025 solo tiene GB/T, de potencia desconocida (D24)"
         elif bool(match["matched"]):
-            p_status = "supuesto: el sitio emparejado en 2025 no tenía conectores DC"
+            assumed = "supuesto: el sitio emparejado en 2025 no tenía conectores DC"
         else:
-            p_status = "supuesto: sin sitio emparejado en 2025"
+            assumed = "supuesto: sin sitio emparejado en 2025"
+        power = _power_fields(
+            match.get("p_dc_max_kw_2025"), match.get("n_ccs_connectors_2025"), match.get("n_gbt_connectors_2025"),
+            has_dc_2025, ch_cfg, "dato: potencia máxima de los conectores CCS del sitio emparejado en 2025 (D24)", assumed,
+        )
+        has_power = power["p_s_status"].startswith("dato")
         rows.append(
             {
                 "network": "DC2026",
@@ -345,9 +394,9 @@ def _site_rows_dc2026(l26: gpd.GeoDataFrame, matches: pd.DataFrame, ch_cfg: dict
                 "c_s": int(site["Cargador_1"]),
                 "c_s_status": "dato: Cargador_1 (capa 2026), leído como cargadores rápidos",
                 "fast_count_layer_field": int(site["Cargador_1"]),
-                "p_s_kw": float(match["p_dc_max_kw_2025"]) if has_power else fallback,
-                "p_s_status": p_status,
-                "dc_types_2025": match.get("dc_types_2025") if has_power else "",
+                **power,
+                "p_s_kw_nominal_bloqueA": float(match["p_dc_max_kw_nominal_2025"]) if has_dc_2025 else float(ch_cfg["fallback_power_kw"]),
+                "dc_types_2025": match.get("dc_types_2025") if has_dc_2025 else "",
                 "match_id_2025": match.get("id_2025") if bool(match["matched"]) else None,
                 "match_name_2025": match.get("site_name_2025") if bool(match["matched"]) else None,
                 "match_distance_m": match.get("distance_m") if bool(match["matched"]) else np.nan,
@@ -464,7 +513,7 @@ def main() -> int:
     matches = match_2026_to_2025(l26, l25, ch_cfg, epsg)
     checks = interpretation_checks(l25, l26, matches)
 
-    dc2025 = _site_rows_dc2025(l25, bool(ch_cfg["price_zero_is_missing"]))
+    dc2025 = _site_rows_dc2025(l25, bool(ch_cfg["price_zero_is_missing"]), ch_cfg)
     dc2026 = _site_rows_dc2026(l26, matches, ch_cfg)
     n5_match = match_n5_to_2026(n5, l26, ch_cfg, epsg)
     n5_rows = _site_rows_n5(n5, n5_match, dc2026)
@@ -501,8 +550,10 @@ def main() -> int:
 
     sites.to_csv(out_sites, index=False)
     hours.to_csv(out_hours, index=False)
+    gbt_cols = [f"p_s_kw_gbt{int(kw)}" for kw in ch_cfg["gbt_power_sensitivity_kw"]]
     table_cols = [
         "network", "site_key", "site_name", "operator", "fuente_field", "c_s", "c_s_status", "p_s_kw", "p_s_status",
+        *gbt_cols, "p_s_kw_nominal_bloqueA", "n_ccs_connectors", "n_gbt_connectors",
         "dc_types_2025", "hours_text", "hours_status", "monday_open_from_h_base", "monday_open_to_h_base",
         "monday_open_from_h_sensitivity", "monday_open_to_h_sensitivity", "price_cop_per_kwh", "price_status",
         "node", "snap_distance_m", "snap_within_max", "colocated_group", "match_name_2025", "match_distance_m",
@@ -528,6 +579,28 @@ def main() -> int:
         .reset_index()
     )
     summary.to_csv(out_summary, index=False)
+    # D24 y D25: potencia por estándar y compatibilidad de conectores (solo DC2025 trae tipos).
+    std_rows = []
+    for network, group in sites.groupby("network", sort=False):
+        typed = group["n_ccs_connectors"].notna()
+        row = {
+            "network": network,
+            "sites": int(len(group)),
+            "sites_with_connector_types": int(typed.sum()),
+            "sites_with_ccs": int((group["n_ccs_connectors"] > 0).sum()),
+            "sites_with_gbt": int((group["n_gbt_connectors"] > 0).sum()),
+            "sites_gbt_only": int(((group["n_gbt_connectors"] > 0) & (group["n_ccs_connectors"].fillna(0) == 0)).sum()),
+            "ccs_connectors": float(group["n_ccs_connectors"].sum()),
+            "gbt_connectors": float(group["n_gbt_connectors"].sum()),
+            "p_s_base_from_ccs_data": int(group["p_s_status"].str.startswith("dato").sum()),
+            "p_s_base_assumed": int(group["p_s_status"].str.startswith("supuesto").sum()),
+            "p_s_base_changed_vs_bloqueA": int((group["p_s_kw"] != group["p_s_kw_nominal_bloqueA"]).sum()),
+        }
+        for col in gbt_cols:
+            row[f"sites_{col}_differs_from_base"] = int((group[col] != group["p_s_kw"]).sum())
+        std_rows.append(row)
+    out_std = paths["tables_dir"] / "table_charger_power_and_connector_standard.csv"
+    pd.DataFrame(std_rows).to_csv(out_std, index=False)
     matches.to_csv(out_match, index=False)
     checks.to_csv(out_checks, index=False)
     odt = l26.loc[l26["Operador"].astype(str).str.contains("OPERADORA DISTRITAL", case=False, na=False)].copy()
@@ -543,7 +616,7 @@ def main() -> int:
         task="C15",
         started=started,
         inputs=[Path(__file__), ROOT / "src/routing_ev/r1_io.py", n5_path, nodes_path, l25_path, l26_path],
-        outputs=[out_sites, out_hours, out_table_sites, out_summary, out_match, out_checks, out_odt, out_excl],
+        outputs=[out_sites, out_hours, out_table_sites, out_summary, out_std, out_match, out_checks, out_odt, out_excl],
         extra={
             "dc_fields_2025": dc_fields,
             "ac_fields_2025": ac_fields,

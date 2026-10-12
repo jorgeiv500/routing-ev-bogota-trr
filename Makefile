@@ -1,4 +1,4 @@
-.PHONY: venv stage-data download-data build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues clean
+.PHONY: venv stage-data download-data download-fabdem build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues clean
 
 # Intérprete: el del entorno fijo (.venv, Python 3.13, requirements-lock.txt) si existe;
 # si no, el "python" del sistema, como antes. Se puede forzar con `make ... PYTHON=/ruta/python`.
@@ -51,30 +51,43 @@ repro-envio:
 	ROUTING_EV_CONFIG=configs/repro_envio_2026-04.toml $(PYTHON) scripts/10_build_robustness_and_sensitivity_tables.py
 
 # Revisión R1: flujo nuevo con el TOML principal (secciones [paths_r1], [origins], [chargers],
-# [traffic] y [energy]). Salidas en data/processed/r1/ y outputs/r1/; no toca outputs/ ni
-# data/processed/*.csv del envío. Orden:
-#   02 --r1  C4: grafo sin raceway en la mayor componente fuerte; orígenes de D.C. a <= 500 m
-#   11       C15: redes de cargadores N5, DC2025 y DC2026
-#   12, 12b  C16 (bloque B): tiempos por hora (Waze) y razones día a día (Bitcarrier)
-#   13       C17: energía por arista con pendiente y carga útil
-#   14 a 18  huecos: aún no existen (se anuncian y no fallan)
+# [traffic], [energy], [candidates], [experiment] y [before_after]). Salidas en data/processed/r1/ y
+# outputs/r1/; no toca outputs/ ni data/processed/*.csv del envío. Orden:
+#   02 --r1  C4: grafo sin raceway ni vías exclusivas de buses, en la mayor componente fuerte; orígenes de D.C. a <= 500 m
+#   11       C15, D24, D25: redes N5, DC2025 y DC2026; potencia base solo de campos CCS
+#   12, 12b  C16: tiempos por hora (Waze) y razones día a día (Bitcarrier); aristas del GeoParquet de 02 --r1
+#   13       C17: energía con pendiente (Copernicus GLO-30) y 13 --dem fabdem (FABDEM; teselas con `make download-fabdem`)
+#   13b      D23: comparación de los DEM y validación de la especificación 4b (veredicto del modelo principal)
+#   14       C5: conjunto único de candidatos por origen, hora y sitio
+#   15       C6 a C8, C19: Monte Carlo S5; --paso D25 (compatibilidad CCS frente a GB/T en DC2025)
+#   15b      especificación 3.4: caminos recalculados con el tráfico del día en los primeros 50 estados
+#   16       RQ1, RQ2, C7, diagnóstico, convergencia y D25
+#   Etapa 2 (pendiente): regímenes de información y recurso (C18), sensibilidad (C9), CO2 y costo (C11), mapas y criticidad (D22).
 r1:
 	$(PYTHON) scripts/02_build_bogota_routing_graph.py --r1
 	$(PYTHON) scripts/11_build_charger_networks.py
 	$(PYTHON) scripts/12_build_hourly_travel_times.py
 	$(PYTHON) scripts/12b_build_bitcarrier_day_ratios.py
 	$(PYTHON) scripts/13_build_energy_model.py
-	@echo "Hueco 14 (C5): conjunto único de candidatos por origen, hora y sitio. Aún no existe."
-	@echo "Hueco 15 (C6 a C8, C19): reglas sobre el mismo conjunto factible, Monte Carlo y colas M/M/c. Aún no existe."
-	@echo "Hueco 16 (C18): regímenes de información y recurso. Aún no existe."
-	@echo "Hueco 17 (C9 a C11): sensibilidad, recarga, CO2 y costo. Aún no existe."
-	@echo "Hueco 18 (C13): tablas finales. Hoy solo cubre S0 a S2 (objetivo antes-despues)."
+	$(PYTHON) scripts/13_build_energy_model.py --dem fabdem
+	$(PYTHON) scripts/13b_compare_dem_models.py
+	$(PYTHON) scripts/14_build_candidate_set.py
+	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py
+	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py --paso D25
+	$(PYTHON) scripts/15b_check_path_reoptimization.py
+	$(PYTHON) scripts/16_summarize_rq1_rq2.py
+
+# Teselas FABDEM V1-2 que cubren Bogotá (D23), por rangos HTTP desde data.bris.ac.uk.
+download-fabdem:
+	$(PYTHON) scripts/13a_download_fabdem_tiles.py
 
 # Tabla de antes y después (especificación de la fase 2, sección 12). S0 es `make repro-envio`;
-# S1 corrige la unión de la prioridad; S2 usa los orígenes de D.C. acoplados a <= 500 m.
-# 02, 03 y 10 corren con la lógica del envío; cada paso escribe en work/antes_despues/<paso>/.
+# S1 corrige la unión de la prioridad; S2 usa los orígenes de D.C. acoplados a <= 500 m; S2b quita del
+# grafo las vías exclusivas de buses. 02, 03 y 10 corren con la lógica del envío; cada paso escribe en
+# work/antes_despues/<paso>/. S3 y S4 corren con el motor nuevo (15 --paso); S5 es la corrida de `make r1`.
 S1_CONFIG ?= configs/antes_despues_S1.toml
 S2_CONFIG ?= configs/antes_despues_S2.toml
+S2B_CONFIG ?= configs/antes_despues_S2b.toml
 antes-despues:
 	ROUTING_EV_CONFIG=$(S1_CONFIG) $(PYTHON) scripts/02_build_bogota_routing_graph.py --r1
 	ROUTING_EV_CONFIG=$(S1_CONFIG) $(PYTHON) scripts/03_run_seed_routing_experiment.py
@@ -82,6 +95,11 @@ antes-despues:
 	ROUTING_EV_CONFIG=$(S2_CONFIG) $(PYTHON) scripts/02_build_bogota_routing_graph.py --r1
 	ROUTING_EV_CONFIG=$(S2_CONFIG) $(PYTHON) scripts/03_run_seed_routing_experiment.py
 	ROUTING_EV_CONFIG=$(S2_CONFIG) $(PYTHON) scripts/10_build_robustness_and_sensitivity_tables.py
+	ROUTING_EV_CONFIG=$(S2B_CONFIG) $(PYTHON) scripts/02_build_bogota_routing_graph.py --r1
+	ROUTING_EV_CONFIG=$(S2B_CONFIG) $(PYTHON) scripts/03_run_seed_routing_experiment.py
+	ROUTING_EV_CONFIG=$(S2B_CONFIG) $(PYTHON) scripts/10_build_robustness_and_sensitivity_tables.py
+	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py --paso S3
+	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py --paso S4
 	$(PYTHON) scripts/18_build_before_after_tables.py
 
 clean:

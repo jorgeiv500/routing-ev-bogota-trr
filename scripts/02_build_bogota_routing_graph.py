@@ -7,6 +7,9 @@ Con `--r1` (revisión R1, tarea C4) aplica la sección [origins] del TOML activo
   "legacy_fixed" corrige la unión y conserva la regla de 24 UTAM por puntaje (S1); "dc_all" toma
   todas las UTAM de Bogotá D.C. cuyo centroide cae en el recuadro, sin puntaje (S2, D2-C).
 - `graph_exclude_highway`: clases OSM que no entran al grafo (raceway).
+- `graph_exclude_bus_only` y `bus_only_rules` (etapa 1, especificación 3b): vías de uso exclusivo
+  de buses (TransMilenio), con etiquetas del JSON crudo de Overpass; tabla
+  `table_graph_bus_only_exclusions.csv`.
 - `graph_scope`: "full" (envío) o "largest_scc" (mayor componente fuertemente conexa, D1).
 - `max_snap_distance_m`: umbral de acople; lo que lo supera se excluye y se registra.
 Las salidas van a [paths_r1] si existe; si no, a [paths] (TOML variantes de S1 y S2).
@@ -262,6 +265,9 @@ def _r1_settings(cfg: dict, r1: bool) -> dict[str, object]:
         "r1": bool(r1),
         "mode": str(section.get("mode", "legacy")),
         "graph_exclude_highway": [str(value) for value in section.get("graph_exclude_highway", [])],
+        # Etapa 1 (especificación 3b): vías de uso exclusivo de buses. Sin la clave, no se quita nada.
+        "graph_exclude_bus_only": bool(section.get("graph_exclude_bus_only", False)),
+        "bus_only_rules": dict(section.get("bus_only_rules", {})),
         "graph_scope": str(section.get("graph_scope", "full")),
         "max_snap_distance_m": None if max_snap is None else float(max_snap),
         "municipality_code": section.get("municipality_code"),
@@ -436,6 +442,48 @@ def _stage_origins_dc_all(
     return origins, registry, report
 
 
+def _bus_only_criterion(osm: gpd.GeoDataFrame, raw_json: Path, rules: dict) -> pd.Series:
+    """Vías de uso exclusivo de buses (TransMilenio), con las etiquetas del JSON crudo de Overpass.
+
+    El GeoJSON de 01 solo guarda osm_id, highway, name, oneway, maxspeed, surface, lanes, bridge,
+    tunnel y junction; access, motor_vehicle, bus, psv y service están en el JSON crudo (`out tags
+    geom`). Criterios, en este orden (una vía cuenta en el primero que cumple):
+    1. highway en rules.highway (busway);
+    2. service en rules.service (bus);
+    3. vía cerrada al tráfico general (access o motor_vehicle en rules.closed_values) con bus o psv
+       permitido (rules.permit_tags);
+    4. vía cerrada al tráfico general cuyo nombre contiene rules.name_pattern (supuesto de
+       implementación: carriles TransMilenio sin etiqueta bus ni psv).
+    """
+    payload = json.loads(raw_json.read_text(encoding="utf-8"))
+    tags = {int(el["id"]): el.get("tags", {}) for el in payload["elements"] if el.get("type") == "way"}
+    missing = int((~osm["osm_id"].astype("int64").isin(tags.keys())).sum())
+    if missing:
+        raise ValueError(f"{missing} vías del GeoJSON no están en el JSON crudo de Overpass")
+    highway_set = {str(v) for v in rules.get("highway", [])}
+    service_set = {str(v) for v in rules.get("service", [])}
+    closed_values = {str(v) for v in rules.get("closed_values", [])}
+    closed_keys = [str(v) for v in rules.get("closed_keys", ["access", "motor_vehicle"])]
+    permit = {str(k): {str(v) for v in vals} for k, vals in dict(rules.get("permit_tags", {})).items()}
+    pattern = str(rules.get("name_pattern", "")).lower()
+    criterion = []
+    for osm_id in osm["osm_id"].astype("int64"):
+        t = tags[int(osm_id)]
+        closed = any(str(t.get(key, "")) in closed_values for key in closed_keys)
+        name = f"{t.get('name', '')} {t.get('alt_name', '')}".lower()
+        if str(t.get("highway", "")) in highway_set:
+            criterion.append("highway_busway")
+        elif str(t.get("service", "")) in service_set:
+            criterion.append("service_bus")
+        elif closed and any(str(t.get(key, "")) in values for key, values in permit.items()):
+            criterion.append("closed_with_bus_or_psv")
+        elif closed and pattern and pattern in name:
+            criterion.append("closed_named_transmilenio")
+        else:
+            criterion.append("")
+    return pd.Series(criterion, index=osm.index, name="bus_only_criterion")
+
+
 def _apply_snap_threshold(frame: pd.DataFrame, max_snap: float | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     if max_snap is None:
         return frame, frame.iloc[0:0]
@@ -480,7 +528,35 @@ def _main_r1(cfg: dict, settings: dict) -> int:
     else:
         graph_info["excluded_directed_edges"] = 0
         graph_info["excluded_directed_length_km"] = 0.0
+    # Etapa 1 (especificación 3b): vías de uso exclusivo de buses (TransMilenio).
+    bus_report = pd.DataFrame(columns=["criterion", "highway", "ways", "directed_edges", "directed_km"])
+    if settings["graph_exclude_bus_only"]:
+        criterion = _bus_only_criterion(osm, raw_dir / "osm_bogota_drive_ways_overpass.json", settings["bus_only_rules"])
+        # Una vía raceway no se cuenta dos veces.
+        criterion = criterion.where(~excluded_mask, "")
+        bus_mask = criterion.ne("")
+        rows = []
+        for (crit, highway), group in osm.loc[bus_mask].assign(_crit=criterion[bus_mask]).groupby(["_crit", "highway"]):
+            _, crit_edges, _ = _build_graph_edges(group.drop(columns="_crit"), cfg)
+            rows.append(
+                {
+                    "criterion": crit,
+                    "highway": highway,
+                    "ways": int(len(group)),
+                    "directed_edges": int(len(crit_edges)),
+                    "directed_km": float(crit_edges["length_m"].sum() / 1000.0),
+                }
+            )
+        bus_report = pd.DataFrame(rows)
+        graph_info["excluded_bus_only_ways"] = int(bus_mask.sum())
+        graph_info["excluded_bus_only_directed_edges"] = int(bus_report["directed_edges"].sum()) if len(bus_report) else 0
+        graph_info["excluded_bus_only_directed_length_km"] = float(bus_report["directed_km"].sum()) if len(bus_report) else 0.0
+        excluded_mask = excluded_mask | bus_mask
     graph, directed_edges, nodes = _build_graph_edges(osm.loc[~excluded_mask], cfg)
+    # Aristas que siguen con "TransMilenio" en el nombre (control de la exclusión).
+    tm_left = directed_edges["name"].fillna("").astype(str).str.contains("transmilenio", case=False)
+    graph_info["remaining_transmilenio_named_directed_edges_full_graph"] = int(tm_left.sum())
+    graph_info["remaining_transmilenio_named_directed_km_full_graph"] = float(directed_edges.loc[tm_left, "length_m"].sum() / 1000.0)
     graph_info.update(
         {
             "full_nodes": int(graph.number_of_nodes()),
@@ -493,6 +569,11 @@ def _main_r1(cfg: dict, settings: dict) -> int:
     if settings["graph_scope"] == "largest_scc":
         graph, directed_edges, nodes, scc_info = _largest_scc_restriction(graph, directed_edges, nodes)
         graph_info.update(scc_info)
+    tm_left = directed_edges["name"].fillna("").astype(str).str.contains("transmilenio", case=False)
+    graph_info["remaining_transmilenio_named_directed_edges"] = int(tm_left.sum())
+    graph_info["remaining_transmilenio_named_directed_km"] = float(directed_edges.loc[tm_left, "length_m"].sum() / 1000.0)
+    if settings["graph_exclude_bus_only"]:
+        bus_report.to_csv(tables_dir / "table_graph_bus_only_exclusions.csv", index=False)
 
     graph_path = processed_dir / "bogota_drive_graph.pkl"
     edges_path = processed_dir / "bogota_drive_edges_directed.parquet"

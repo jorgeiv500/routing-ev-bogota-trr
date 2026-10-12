@@ -23,12 +23,16 @@ Especificación de la fase 2, sección 4, con parámetros de equipo/propuestas/l
 
 Salidas en [paths_r1]: parquet por arista (u, v) y por nodo, tablas de pendientes y del
 recorrido de prueba, y manifiesto. Todo parámetro sale de [energy] y [download.dem].
+
+Etapa 1 (D23): `--dem fabdem` usa las teselas de [download.dem_fabdem] (FABDEM, sin edificios ni
+árboles) y escribe las mismas salidas con el sufijo `_fabdem`. Sin argumento, Copernicus GLO-30.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import argparse
 import sys
 
 import numpy as np
@@ -288,14 +292,21 @@ def min_energy_check(edges: pd.DataFrame, n: int, sites: pd.DataFrame, node_inde
     return pd.DataFrame(rows)
 
 
-def main() -> int:
+DEM_SECTIONS = {"copernicus": ("dem", ""), "fabdem": ("dem_fabdem", "_fabdem")}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dem", choices=list(DEM_SECTIONS), default="copernicus")
+    args = parser.parse_args(argv)
     started = datetime.now(timezone.utc)
     cfg = load_config()
     ecfg = cfg["energy"]
     paths = r1_paths(cfg)
     for key in ("processed_dir", "tables_dir", "logs_dir"):
         paths[key].mkdir(parents=True, exist_ok=True)
-    dem_cfg = cfg["download"]["dem"]
+    section, sfx = DEM_SECTIONS[args.dem]
+    dem_cfg = cfg["download"][section]
     dem_files = [paths["raw_dir"] / dem_cfg["subdir"] / f"{tile}.tif" for tile in dem_cfg["tiles"]]
     edges_path = paths["processed_dir"] / "bogota_drive_edges_directed.parquet"
     nodes_path = paths["processed_dir"] / "bogota_drive_nodes.csv"
@@ -388,8 +399,8 @@ def main() -> int:
         "z_u_raw_m", "z_v_raw_m", "z_u_smoothed_m", "z_v_smoothed_m", "z_u_m", "z_v_m", "dz_raw_m", "dz_smoothed_m", "dz_m",
         "grade", "grade_smoothed", "smoothed_grade_above_cap", "e_flat_kwh",
     ] + [f"{prefix}_{name}_kwh" for name in payloads for prefix in ("slope", "e_grade", "w_grade")]
-    out_edges = paths["processed_dir"] / "edge_energy_r1.parquet"
-    out_nodes = paths["processed_dir"] / "node_elevation_r1.parquet"
+    out_edges = paths["processed_dir"] / f"edge_energy_r1{sfx}.parquet"
+    out_nodes = paths["processed_dir"] / f"node_elevation_r1{sfx}.parquet"
     edges[edge_out_cols].to_parquet(out_edges, index=False)
     node_out.to_parquet(out_nodes, index=False)
 
@@ -399,7 +410,7 @@ def main() -> int:
     seg_frame["abs_grade_raw"] = (seg_frame["dz_raw_m"] / seg_frame["length_m"]).abs()
     seg_frame["abs_grade_used"] = seg_frame["grade"].abs()
     dist = grade_distribution(seg_frame, clip)
-    out_grade = paths["tables_dir"] / "table_edge_grade_distribution.csv"
+    out_grade = paths["tables_dir"] / f"table_edge_grade_distribution{sfx}.csv"
     dist.to_csv(out_grade, index=False)
 
     def by_class(frame: pd.DataFrame, col: str) -> pd.DataFrame:
@@ -422,7 +433,7 @@ def main() -> int:
         return pd.DataFrame(rows_c).sort_values("length_km", ascending=False)
 
     grade_class = by_class(seg_frame, "grade")
-    out_class = paths["tables_dir"] / "table_edge_grade_by_highway.csv"
+    out_class = paths["tables_dir"] / f"table_edge_grade_by_highway{sfx}.csv"
     grade_class.to_csv(out_class, index=False)
     short = edges["length_m"] < float(ecfg["smoothing_window_m"])
     clip_summary = pd.DataFrame(
@@ -449,7 +460,7 @@ def main() -> int:
         + [{"item": f"edges_negative_energy_{name}", "value": negative_e[name]} for name in payloads]
         + [{"item": f"edges_negative_routing_weight_{name}", "value": negative_w[name]} for name in payloads]
     )
-    out_clip = paths["tables_dir"] / "table_edge_grade_summary.csv"
+    out_clip = paths["tables_dir"] / f"table_edge_grade_summary{sfx}.csv"
     clip_summary.to_csv(out_clip, index=False)
 
     # Parámetros del modelo con su fuente y estatus.
@@ -470,7 +481,7 @@ def main() -> int:
         ],
         columns=["parameter", "value", "unit", "source_or_status"],
     )
-    out_params = paths["tables_dir"] / "table_energy_model_parameters.csv"
+    out_params = paths["tables_dir"] / f"table_energy_model_parameters{sfx}.csv"
     params.to_csv(out_params, index=False)
 
     # Recorrido de prueba entre orígenes y sitios.
@@ -487,7 +498,7 @@ def main() -> int:
     membership = sites.groupby("node")["network"].agg(lambda x: ";".join(sorted(set(x))))
     paths_df["networks"] = paths_df["site_node"].map(membership)
     paths_df["fastest_minus_min_energy_kwh"] = paths_df[f"e_grade_{base_payload}_kwh"] - paths_df[f"min_energy_{base_payload}_kwh"]
-    out_paths = paths["tables_dir"] / "table_energy_test_paths.csv"
+    out_paths = paths["tables_dir"] / f"table_energy_test_paths{sfx}.csv"
     paths_df.to_csv(out_paths, index=False)
     rows = []
     groups = [("todas", paths_df)] + [
@@ -520,7 +531,7 @@ def main() -> int:
         "min_energy_le_fastest_all": bool((paths_df["fastest_minus_min_energy_kwh"] >= -1e-9).all()),
         "mean_fastest_minus_min_energy_kwh": float(paths_df["fastest_minus_min_energy_kwh"].mean()),
     }
-    out_test = paths["tables_dir"] / "table_energy_test_paths_summary.csv"
+    out_test = paths["tables_dir"] / f"table_energy_test_paths_summary{sfx}.csv"
     test_summary.to_csv(out_test, index=False)
 
     # Sensibilidad a la ventana de suavizado (el DEM es de superficie: puentes, árboles y edificios).
@@ -553,11 +564,11 @@ def main() -> int:
             }
         )
     window_sens = pd.DataFrame(sens_rows)
-    out_window = paths["tables_dir"] / "table_energy_smoothing_window_sensitivity.csv"
+    out_window = paths["tables_dir"] / f"table_energy_smoothing_window_sensitivity{sfx}.csv"
     window_sens.to_csv(out_window, index=False)
 
     write_manifest(
-        paths["logs_dir"] / "build_energy_model_manifest.json",
+        paths["logs_dir"] / f"build_energy_model{sfx}_manifest.json",
         script="scripts/13_build_energy_model.py",
         task="C17",
         started=started,
@@ -572,6 +583,8 @@ def main() -> int:
             "min_energy_check": check,
             "edge_columns": edge_out_cols,
             "path_energy_note": "E(camino) = sum(w_grade_<carga>) + phi_<carga>(destino) - phi_<carga>(origen)",
+            "dem": args.dem,
+            "dem_dataset": dem_cfg.get("dataset"),
         },
     )
     print(clip_summary.to_string(index=False))
