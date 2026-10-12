@@ -494,3 +494,265 @@ description = "S3 con fallas independientes por conector (q base) y SoC como fac
 # por conector salen de un flujo aparte con esta semilla. Supuesto de implementación.
 failure_seed = 43
 n_states = 300
+
+# ---------------------------------------------------------------------------------------------
+# Etapa 2 (12 de octubre de 2026): descomposición de S4 a S5 (C13), cota de adaptación de la demanda,
+# regímenes de información con recurso (C18), sensibilidad uno a uno (C9), CO2 y costo de energía (C11),
+# mapa por UTAM y criticidad de sitios (D22). Especificación de la fase 2, secciones 9, 9b, 10 y 11.
+# Lo leen scripts/17, 19, 20 y 21. Salidas en [paths_r1]; nada de esto cambia S0 a S5 de la etapa 1.
+# ---------------------------------------------------------------------------------------------
+[stage2]
+networks = ["N5", "DC2025", "DC2026"]
+# Matriz de caminos entre sitios (17): mismos criterios que el conjunto único de candidatos (distancia,
+# energía principal y tiempo de la hora). Horas de salida posibles de un tramo de recurso: de la primera hora
+# del Monte Carlo a la última del día con datos Waze. Un tramo sale a la hora entera de su reloj, recortada a este rango.
+site_path_hours = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+# Especificación 9 (encargo de la etapa 2): como máximo 3 llegadas fallidas por decisión; después la búsqueda se da por agotada.
+max_failed_arrivals = 3
+# Un día sorteado sin dato Bitcarrier a la hora de salida de un tramo de recurso usa la razón de esta constante
+# (tiempo medio Waze de la hora). Supuesto de implementación; 19 cuenta cuántos tramos lo usan.
+missing_day_ratio = 1.0
+# Tráfico que conocen los regímenes al decidir: "realized" (el del día, base de la especificación 9) o "mean" (sensibilidad).
+traffic_known = "realized"
+# Demanda de la cola: "fixed" = lambda = rho c_s mu (etapa 1); "adaptive" = lambda = rho c' mu con c' conectores que
+# funcionan (la demanda se adapta a la capacidad que queda; sin saturación por falla). Las dos acotan el resultado
+# (decisión de diseño de la revisión R1).
+demand_models = ["fixed", "adaptive"]
+# Estados de la corrida principal en que se vuelve a correr el núcleo de la etapa 1 con demanda fija, para comprobar
+# que el ejecutor de la etapa 2 reproduce S5 (nivel base) suma por suma.
+s5_check_states = 1000
+# Reglas de RQ3: min(T+W) (la ganadora de RQ2) y, como chequeo, fastest y compuesta (especificación 9).
+rq3_rules = ["min_tw", "fastest", "composite"]
+# Combinaciones régimen-regla de la corrida principal y comparaciones pareadas (régimen a menos régimen b).
+regime_rule_pairs = [
+  ["static", "min_tw"], ["availability", "min_tw"], ["complete", "min_tw"],
+  ["static", "fastest"], ["availability", "fastest"], ["complete", "fastest"],
+  ["static", "composite"], ["availability", "composite"], ["complete", "composite"],
+  ["static_rank_only", "min_tw"], ["availability_rank_only", "min_tw"],
+]
+regime_comparisons = [
+  ["static", "complete"], ["availability", "complete"], ["static", "availability"],
+  ["static_rank_only", "complete"], ["availability_rank_only", "complete"],
+]
+# En la sensibilidad (C9), RQ3 se corre con min(T+W) y los tres regímenes de la especificación 9.
+sensitivity_regime_rule_pairs = [["static", "min_tw"], ["availability", "min_tw"], ["complete", "min_tw"]]
+sensitivity_regime_comparisons = [["static", "complete"], ["availability", "complete"], ["static", "availability"]]
+
+# Regímenes de información (especificación 9). Los tres conocen horarios, la red y el tráfico de [stage2].traffic_known.
+# - static: supone que todo conector funciona; espera esperada de la cola M/M/c con los c_s conectores (Erlang C).
+# - availability: sabe qué sitios tienen al menos un conector que funciona; la misma espera esperada (no sabe cuántos
+#   conectores funcionan; decisión de diseño de la revisión R1).
+# - complete: disponibilidad y espera realizada (infinita si la cola está saturada).
+# Las variantes "rank_only" no filtran por la espera esperada: solo la usan para ordenar (chequeo de la definición).
+[stage2.regimes.static]
+knows_availability = false
+wait = "nominal_expected"
+wait_filter = true
+[stage2.regimes.availability]
+knows_availability = true
+wait = "nominal_expected"
+wait_filter = true
+[stage2.regimes.complete]
+knows_availability = true
+wait = "realized"
+wait_filter = true
+[stage2.regimes.static_rank_only]
+knows_availability = false
+wait = "nominal_expected"
+wait_filter = false
+[stage2.regimes.availability_rank_only]
+knows_availability = true
+wait = "nominal_expected"
+wait_filter = false
+
+# Descomposición de S4 a S5 en N5 (C13). Diseño factorial 2^4 sobre los 1.000 estados de S5 (mismos días, mismas
+# uniformes de conector y de cola). Ingredientes: horarios de los sitios; esperas M/M/c con los conectores que
+# funcionan frente a la gamma del envío; tráfico medido (Waze por hora y día Bitcarrier) frente al flujo libre de 02
+# por el multiplicador lognormal del envío; energía con FABDEM frente a 0,24 kWh/km plano. Los supuestos del envío
+# (multiplicador y esperas gamma) salen de [before_after.S3]; se sortean para los 1.000 estados con esta semilla.
+[stage2.decomposition]
+network = "N5"
+chain_order = ["hours", "waits", "traffic", "energy"]  # S4a, S4b, S4c, S4d del encargo
+envio_draws_seed = 20261014
+
+# Sensibilidad uno a uno sobre la base (C9; especificación 10). Cada variante cambia una cosa y corre RQ1, RQ2 y RQ3
+# en el nivel base con los mismos estados de S5. Claves: experiment = reemplazos de [experiment]; energy = modelo de
+# energía ("c0" con valor en kWh/km, "payload" con el escenario de [energy].payload_scenarios_kg, "flat"); power_column
+# = columna de potencia de charger_sites_r1.csv; site_overrides = horario o potencia de un sitio; day_pool = "no_january";
+# traffic_known = "mean"; demand = "adaptive".
+[[stage2.sensitivity]]
+name = "rho_0.30"
+group = "Ocupación rho"
+status = "supuesto de escenario"
+experiment = { rho_base = 0.3 }
+[[stage2.sensitivity]]
+name = "rho_0.85"
+group = "Ocupación rho"
+status = "supuesto de escenario"
+experiment = { rho_base = 0.85 }
+[[stage2.sensitivity]]
+name = "q_0.05"
+group = "Falla por conector q"
+status = "supuesto de escenario"
+experiment = { q_base = 0.05 }
+[[stage2.sensitivity]]
+name = "q_0.15"
+group = "Falla por conector q"
+status = "supuesto de escenario"
+experiment = { q_base = 0.15 }
+[[stage2.sensitivity]]
+name = "session_10.2kWh"
+group = "Energía por sesión"
+status = "literatura: Wolbertus y van den Hoed 2019 (10,2 kWh por sesión de carga rápida; literatura.md 3.2)"
+experiment = { session_energy_kwh = 10.2 }
+[[stage2.sensitivity]]
+name = "wbar_10"
+group = "W barra"
+status = "supuesto de escenario"
+experiment = { wait_max_min = 10.0 }
+[[stage2.sensitivity]]
+name = "wbar_30"
+group = "W barra"
+status = "supuesto de escenario"
+experiment = { wait_max_min = 30.0 }
+[[stage2.sensitivity]]
+name = "bmin_0.10"
+group = "Reserva b_min"
+status = "supuesto de escenario"
+experiment = { soc_reserve = 0.10 }
+[[stage2.sensitivity]]
+name = "bmin_0.20"
+group = "Reserva b_min"
+status = "supuesto de escenario"
+experiment = { soc_reserve = 0.20 }
+[[stage2.sensitivity]]
+name = "c0_0.17"
+group = "Consumo en plano c0"
+status = "literatura: Kin, Hopman y Quak 2021, Tablas 3 y 5 ([energy].c0_sensitivity_kwh_per_km)"
+energy = { mode = "c0", value = 0.17 }
+[[stage2.sensitivity]]
+name = "c0_0.38"
+group = "Consumo en plano c0"
+status = "literatura: Kin, Hopman y Quak 2021, Tablas 3 y 5 ([energy].c0_sensitivity_kwh_per_km)"
+energy = { mode = "c0", value = 0.38 }
+[[stage2.sensitivity]]
+name = "payload_vacia"
+group = "Carga útil"
+status = "ficha del vehículo medido (Cieślik y Antczak 2023)"
+energy = { mode = "payload", value = "vacia" }
+[[stage2.sensitivity]]
+name = "payload_llena"
+group = "Carga útil"
+status = "ficha del vehículo medido (Cieślik y Antczak 2023)"
+energy = { mode = "payload", value = "llena" }
+[[stage2.sensitivity]]
+name = "energy_flat_0.24"
+group = "Modelo de energía"
+status = "contraste: supuesto original del envío (plano, sin pendiente)"
+energy = { mode = "flat" }
+[[stage2.sensitivity]]
+name = "gbt_15kW"
+group = "Potencia GB/T (D24)"
+status = "supuesto de escenario (D24)"
+power_column = "p_s_kw_gbt15"
+[[stage2.sensitivity]]
+name = "gbt_75kW"
+group = "Potencia GB/T (D24)"
+status = "supuesto de escenario (D24)"
+power_column = "p_s_kw_gbt75"
+[[stage2.sensitivity]]
+name = "gbt_150kW"
+group = "Potencia GB/T (D24)"
+status = "supuesto de escenario (D24)"
+power_column = "p_s_kw_gbt150"
+[[stage2.sensitivity]]
+name = "hours_missing_6_22"
+group = "Horario faltante"
+status = "supuesto de escenario ([chargers].missing_hours_sensitivity)"
+experiment = { hours_scenario = "sensitivity" }
+[[stage2.sensitivity]]
+name = "dc2026_25_hours_6_22"
+group = "Sitio más usado de DC2026 (horario y potencia supuestos)"
+status = "supuesto de escenario"
+site_overrides = [{ site_key = "DC2026-25", open_from_h = 6.0, open_to_h = 22.0 }]
+[[stage2.sensitivity]]
+name = "dc2026_25_power_30kW"
+group = "Sitio más usado de DC2026 (horario y potencia supuestos)"
+status = "supuesto de escenario ([chargers].fallback_power_sensitivity_kw)"
+site_overrides = [{ site_key = "DC2026-25", power_kw = 30.0 }]
+[[stage2.sensitivity]]
+name = "dc2026_25_power_150kW"
+group = "Sitio más usado de DC2026 (horario y potencia supuestos)"
+status = "supuesto de escenario ([chargers].fallback_power_sensitivity_kw)"
+site_overrides = [{ site_key = "DC2026-25", power_kw = 150.0 }]
+[[stage2.sensitivity]]
+name = "school_days_no_january"
+group = "Días de tráfico"
+status = "especificación 3b: solo días de calendario escolar (sin enero)"
+day_pool = "no_january"
+[[stage2.sensitivity]]
+name = "no_ratio_clip"
+group = "Recorte de r"
+status = "especificación 3b: sin recorte de la razón Bitcarrier"
+experiment = { bitcarrier_clip_percentiles = [0.0, 100.0] }
+[[stage2.sensitivity]]
+name = "composite_wE_2"
+group = "Pesos de la compuesta"
+status = "supuesto de escenario (la mitad del peso de energía del envío)"
+experiment = { composite_energy_weight_min_per_kwh = 2.0 }
+[[stage2.sensitivity]]
+name = "composite_wE_8"
+group = "Pesos de la compuesta"
+status = "supuesto de escenario (el doble del peso de energía del envío)"
+experiment = { composite_energy_weight_min_per_kwh = 8.0 }
+[[stage2.sensitivity]]
+name = "composite_wR_60"
+group = "Pesos de la compuesta"
+status = "supuesto de escenario (la mitad del peso de riesgo del envío)"
+experiment = { composite_risk_weight_min = 60.0 }
+[[stage2.sensitivity]]
+name = "composite_wR_240"
+group = "Pesos de la compuesta"
+status = "supuesto de escenario (el doble del peso de riesgo del envío)"
+experiment = { composite_risk_weight_min = 240.0 }
+[[stage2.sensitivity]]
+name = "traffic_known_mean"
+group = "Tráfico que conocen los regímenes"
+status = "especificación 9: sensibilidad con el tiempo medio de la hora"
+traffic_known = "mean"
+[[stage2.sensitivity]]
+name = "demand_adaptive"
+group = "Demanda de la cola"
+status = "cota: la demanda se adapta a los conectores que funcionan (decisión de diseño de la revisión R1)"
+demand = "adaptive"
+
+# Días excluidos de la variante "no_january" (calendario escolar): un estado cuyo día sorteado es de enero toma otro
+# día del resto del año con esta semilla (los demás estados conservan su día: números aleatorios comunes).
+[stage2.day_pool]
+no_january_months_excluded = [1]
+redraw_seed = 20261015
+
+# CO2 y costo de energía (C11; especificación 11). Efecto de electrificar (diésel frente a eléctrico sobre los mismos
+# caminos) separado del efecto de la regla (diferencia entre reglas). Lo lee scripts/21.
+[co2_cost]
+# UPME, "Factores de emisión del Sistema Interconectado Nacional - SIN para el año 2024" (upme2024sinfe), p. 4:
+# factor de la red para inventarios de GEI o huella de carbono, 0,220 t CO2eq/MWh (leído el 12 oct. 2026).
+grid_factor_kg_per_kwh = 0.220
+# Mismo documento, p. 4: factor de la red para otros proyectos, primer periodo crediticio (margen combinado), 0,607.
+grid_factor_sensitivity_kg_per_kwh = [0.607]
+# Decreto 926 de 2017, Anexo técnico IV: ACPM, 10,133 kg CO2 por galón (funcionpublica.gov.co, leído el 12 oct. 2026).
+diesel_kg_co2_per_gal = 10.133
+liters_per_gallon = 3.785411784  # galón estadounidense (constante de conversión)
+# Kin, Hopman y Quak 2021 (Sustainability 13: 13080), Tabla 5, escenario 1 (vehículo convencional): furgón grande
+# 0,093 L/km (base, misma clase del furgón modelado); furgón pequeño 0,065 L/km (sensibilidad). Parámetros de escenario
+# del análisis TCO del estudio, basados en sus datos del caso de Róterdam.
+diesel_l_per_km = 0.093
+diesel_l_per_km_sensitivity = [0.065]
+# Tarifa de recarga pública por sitio: campo de precio de la capa SDM (charger_sites_r1.csv, price_cop_per_kwh). Sitios
+# sin precio en la capa: esta tarifa (la de la Operadora Distrital en la capa de 2026). Supuesto de escenario.
+tariff_missing_cop_per_kwh = 1600.0
+# TRM oficial (Superintendencia Financiera; datos.gov.co, conjunto 32sa-8pi3), vigente del 10 al 13 oct. 2026,
+# consultada el 12 oct. 2026: 3.194,44 COP por USD.
+trm_cop_per_usd = 3194.44
+trm_valid_from = "2026-10-10"
+trm_valid_to = "2026-10-13"

@@ -1,4 +1,4 @@
-.PHONY: venv stage-data download-data download-fabdem build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues clean
+.PHONY: venv stage-data download-data download-fabdem build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues etapa2 clean
 
 # Intérprete: el del entorno fijo (.venv, Python 3.13, requirements-lock.txt) si existe;
 # si no, el "python" del sistema, como antes. Se puede forzar con `make ... PYTHON=/ruta/python`.
@@ -62,7 +62,7 @@ repro-envio:
 #   15       C6 a C8, C19: Monte Carlo S5; --paso D25 (compatibilidad CCS frente a GB/T en DC2025)
 #   15b      especificación 3.4: caminos recalculados con el tráfico del día en los primeros 50 estados
 #   16       RQ1, RQ2, C7, diagnóstico, convergencia y D25
-#   Etapa 2 (pendiente): regímenes de información y recurso (C18), sensibilidad (C9), CO2 y costo (C11), mapas y criticidad (D22).
+#   Etapa 2: objetivo `make etapa2` (después de `make r1` y `make antes-despues`).
 r1:
 	$(PYTHON) scripts/02_build_bogota_routing_graph.py --r1
 	$(PYTHON) scripts/11_build_charger_networks.py
@@ -100,6 +100,23 @@ antes-despues:
 	ROUTING_EV_CONFIG=$(S2B_CONFIG) $(PYTHON) scripts/10_build_robustness_and_sensitivity_tables.py
 	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py --paso S3
 	$(PYTHON) scripts/15_run_feasibility_ranking_experiment.py --paso S4
+	$(PYTHON) scripts/18_build_before_after_tables.py
+
+# Etapa 2 de la revisión R1 ([stage2] y [co2_cost] del TOML). Orden:
+#   17       C18: matriz de caminos entre sitios por hora (distancia, energía, tiempo de la hora de salida)
+#   19       descomposición de S4 a S5 (N5, factorial 2^4); corridas principales con demanda fija y adaptada
+#            (RQ1, RQ2 y RQ3 con regímenes de información y recurso; costo, mapa por UTAM y criticidad); sensibilidad C9
+#   20       tablas de la descomposición, RQ1 con dos demandas, RQ3, C9 y D22
+#   21       C11: CO2 por electrificar, por regla y por información; costo de energía con la tarifa pública
+#   18       tabla de antes y después con los pasos intermedios S4' y S4a a S4d
+etapa2:
+	$(PYTHON) scripts/17_build_site_to_site_paths.py
+	$(PYTHON) scripts/19_run_stage2_experiments.py --tarea descomposicion
+	$(PYTHON) scripts/19_run_stage2_experiments.py --tarea principal --demanda fixed
+	$(PYTHON) scripts/19_run_stage2_experiments.py --tarea principal --demanda adaptive
+	$(PYTHON) scripts/19_run_stage2_experiments.py --tarea sensibilidad --variante todas
+	$(PYTHON) scripts/20_summarize_stage2.py
+	$(PYTHON) scripts/21_build_co2_energy_cost.py
 	$(PYTHON) scripts/18_build_before_after_tables.py
 
 clean:

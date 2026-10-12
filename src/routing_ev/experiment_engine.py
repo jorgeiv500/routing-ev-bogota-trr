@@ -77,8 +77,13 @@ def site_states(
     session_kwh: float,
     servers: str,
     slot_offset: np.ndarray | None = None,
+    demand: str = "fixed",
 ) -> dict[str, np.ndarray]:
     """Estado realizado de los sitios de una red para un nivel (q, rho).
+
+    demand (etapa 2, decisión de diseño de la revisión R1): "fixed" = lambda = rho c_s mu, como en la etapa 1;
+    "adaptive" = lambda = rho c' mu con c' conectores que funcionan (la demanda se adapta a la capacidad que queda:
+    no hay saturación por falla). La espera esperada nominal (todos los conectores) no cambia.
 
     u_conn: (S, n_phys, max_c) uniformes por conector; u_w1, u_w2: (S, n_phys) uniformes de la cola.
     slot_offset: primera ranura de conector del sitio (D25: los CCS ocupan las primeras ranuras y los
@@ -110,8 +115,14 @@ def site_states(
         c_srv = np.broadcast_to(c_s[None, :], n_func.shape)
     else:
         raise ValueError(f"queue_servers desconocido: {servers}")
-    pw = erlang_c(c_srv, np.broadcast_to(a[None, :], n_func.shape))
-    rate = c_srv * mu[None, :] - lam[None, :]
+    if demand == "fixed":
+        pw = erlang_c(c_srv, np.broadcast_to(a[None, :], n_func.shape))
+        rate = c_srv * mu[None, :] - lam[None, :]
+    elif demand == "adaptive":
+        pw = erlang_c(c_srv, rho * np.asarray(c_srv, dtype=np.float64))
+        rate = c_srv * mu[None, :] * (1.0 - rho)
+    else:
+        raise ValueError(f"Modelo de demanda desconocido: {demand}")
     stable = up & (rate > 0)
     saturated = up & ~stable
     with np.errstate(divide="ignore", invalid="ignore"):

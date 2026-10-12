@@ -12,6 +12,10 @@ Pasos con el motor nuevo (15; [before_after] y [experiment] del TOML):
 - S3: conjunto único de candidatos, N5, energía plana, supuestos de Monte Carlo del envío y min(T+W).
 - S4: S3 con fallas independientes por conector y SoC como factor de diseño.
 - S5: configuración de la revisión, una fila por red (N5, DC2025, DC2026), nivel base de q y rho.
+- Etapa 2 (si existen las salidas de `19 --tarea descomposicion`): pasos intermedios de S4 a S5 en N5 sobre
+  los 1.000 estados de S5, cada uno con un ingrediente más en el orden de [stage2.decomposition].chain_order:
+  S4' (S4 con los estados de S5), S4a (horarios), S4b (esperas M/M/c), S4c (tráfico medido) y S4d (energía
+  con FABDEM, igual a S5-N5).
 
 Por paso: conjuntos vacíos por estado y por 100 decisiones (IC 95 %), selecciones inviables del
 diagnóstico por causa, tiempo (T+W) y energía medios de cada regla filtrada y la regla que gana en
@@ -227,6 +231,12 @@ def engine_rows(step: str, a: dict, m: dict, boot, graph: pd.Series, origins: pd
             "diagnostic_infeasible_per_100_decisions": float(100 * dg.sum() / dec.sum()),
             "served_decisions_filtered_rules": float(ne.sum()),
         }
+        # Etapa 2: IC de los vacíos por 100 decisiones y causa del vacío (secuencial) por 100 decisiones.
+        p100, lo100, hi100 = boot.ratio(100 * emp[:, None], dec[:, None])
+        out["empty_per_100_ci_lo"], out["empty_per_100_ci_hi"] = float(lo100[0]), float(hi100[0])
+        ec = a["empty_cause"][:, :, n, 0].sum((0, 1, 2))
+        for ci, cname in enumerate(causes):
+            out[f"empty_cause_{cname}_per_100"] = float(100 * ec[ci] / dec.sum())
         for ci, cname in enumerate(causes):
             out[f"diagnostic_{cname}"] = float(dg[:, ci].sum())
         for ri, rule in enumerate(rules):
@@ -309,6 +319,30 @@ def main() -> int:
             "Configuración de la revisión: redes oficiales, Waze y Bitcarrier, energía según D23, horarios, fallas por conector, colas M/M/c; nivel base de q y rho; horas 7, 10, 13, 16 y 19; siete niveles de SoC")
         common += engine_rows(step, a, m, boot, graph, origins_r1, desc)
         inputs += [proc / f"experiment_{step}_state_sums.npz", proc / f"experiment_{step}_meta.json"]
+    # Etapa 2: pasos intermedios de S4 a S5 (N5, estados de S5).
+    if "stage2" in cfg:
+        factors = list(cfg["stage2"]["decomposition"]["chain_order"])
+        labels = {0: "S4'", 1: "S4a", 2: "S4b", 3: "S4c", 4: "S4d"}
+        descs = {0: "S4 con los 1.000 estados de S5 (mismos días, conectores y uniformes de cola; multiplicador y esperas gamma del envío sorteados con [stage2.decomposition].envio_draws_seed)"}
+        for k, f in enumerate(factors):
+            descs[k + 1] = f"{labels[k]} más {f} (decisión de diseño de la revisión R1: un ingrediente a la vez, orden de [stage2.decomposition].chain_order)"
+        for k in range(len(factors) + 1):
+            on = set(factors[:k])
+            code = "".join(f"{f[0]}{int(f in on)}" for f in factors)
+            npz = proc / f"stage2_decomp_{code}_state_sums.npz"
+            if not npz.exists():
+                continue
+            a = dict(np.load(npz))
+            m = json.loads((proc / f"stage2_decomp_{code}_meta.json").read_text(encoding="utf-8"))
+            boot = sum16.Boot(a["n_dec"].shape[0], int(bcfg["n"]), int(bcfg["seed"]), float(bcfg["confidence"]))
+            rows_d = engine_rows(labels[k], a, m, boot, graph, origins_r1, descs[k])
+            for r in rows_d:
+                r["source"] = str(npz.relative_to(ROOT))
+                r["engine"] = "motor nuevo (19, descomposición)"
+            common += rows_d
+            inputs += [npz, proc / f"stage2_decomp_{code}_meta.json"]
+    order = ["S0", "S1", "S2", "S2b", "S3", "S4", "S4'", "S4a", "S4b", "S4c", "S4d", "S5-N5", "S5-DC2025", "S5-DC2026"]
+    common = sorted(common, key=lambda r: order.index(r["step"]) if r["step"] in order else len(order))
     full = finish_common(pd.DataFrame(common))
     out_full = tables / "table_before_after.csv"
     full.to_csv(out_full, index=False)
