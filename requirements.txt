@@ -7,3 +7,6 @@ matplotlib>=3.8
 requests>=2.31
 pyogrio>=0.8
 scikit-learn>=1.4
+scipy>=1.13
+pyarrow>=16.0
+rasterio>=1.4
