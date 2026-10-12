@@ -1,21 +1,29 @@
-"""Tabla de antes y después de la revisión R1 (C13, por ahora pasos S0 a S2).
+"""Tabla de antes y después de la revisión R1 (C13; especificación de la fase 2, sección 12).
 
-Especificación de la fase 2, sección 12. Cada paso es una corrida de la lógica del envío
-(02, 03 y 10) en su área de trabajo ([paths_r1].before_after_dirs):
+Pasos con la lógica del envío (02, 03 y 10 en su área de trabajo, [paths_r1].before_after_dirs):
 - S0: envío reproducido (C3, `make repro-envio`).
 - S1: unión de la prioridad corregida (configs/antes_despues_S1.toml).
-- S2: orígenes de Bogotá D.C. acoplados a <= 500 m de la mayor componente fuerte
-  (configs/antes_despues_S2.toml).
+- S2: orígenes de Bogotá D.C. acoplados a <= 500 m de la mayor componente fuerte (sin raceway).
+- S2b (etapa 1): S2 con el grafo sin vías exclusivas de buses (configs/antes_despues_S2b.toml).
+Para estos pasos, min(T+W)-feasible se calcula aquí sobre la tabla de candidatos del Monte Carlo de
+cada paso (mismos filtros de batería, disponibilidad y espera; desempate T y luego energía).
 
-Por paso: orígenes y cuáles cambian, acoples, conjuntos factibles vacíos, selecciones
-inviables del diagnóstico (fastest_unmasked), tiempo y energía medios de las reglas filtradas
-y la regla que gana en tiempo. Escribe en [paths_r1].tables_dir. C13 la extenderá con S3 a S5.
+Pasos con el motor nuevo (15; [before_after] y [experiment] del TOML):
+- S3: conjunto único de candidatos, N5, energía plana, supuestos de Monte Carlo del envío y min(T+W).
+- S4: S3 con fallas independientes por conector y SoC como factor de diseño.
+- S5: configuración de la revisión, una fila por red (N5, DC2025, DC2026), nivel base de q y rho.
+
+Por paso: conjuntos vacíos por estado y por 100 decisiones (IC 95 %), selecciones inviables del
+diagnóstico por causa, tiempo (T+W) y energía medios de cada regla filtrada y la regla que gana en
+tiempo. Escribe table_before_after_S0_S2.csv (pasos del envío) y table_before_after.csv (todos).
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import importlib.util
+import json
 import re
 import sys
 
@@ -29,14 +37,36 @@ sys.path.insert(0, str(ROOT / "src"))
 from routing_ev.config import load_config  # noqa: E402
 from routing_ev.r1_io import r1_paths, write_manifest  # noqa: E402
 
+_spec = importlib.util.spec_from_file_location("sum16", ROOT / "scripts" / "16_summarize_rq1_rq2.py")
+sum16 = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sum16)
+
 STEP_LABELS = {
     "S0": "Envío original reproducido (C3)",
     "S1": "Unión de la prioridad corregida (mismas reglas de 24 UTAM por puntaje)",
     "S2": "Orígenes: todas las UTAM de Bogotá D.C. con centroide en el recuadro, acople <= 500 m a la mayor componente fuerte (sin raceway)",
+    "S2b": "S2 con el grafo sin vías exclusivas de buses (TransMilenio)",
 }
 FILTERED_RULES = ["fastest_feasible", "energy_feasible", "nearest_available", "safe_no_wait", "safe_graph_decision"]
 DIAGNOSTIC_RULE = "fastest_unmasked"
 COMPOSITE_RULE = "safe_graph_decision"
+# Nombres comunes de las reglas en la tabla completa.
+ENVIO_TO_COMMON = {
+    "fastest_feasible": "fastest_feasible",
+    "energy_feasible": "energy_feasible",
+    "nearest_available": "nearest_feasible",
+    "safe_graph_decision": "composite",
+    "safe_no_wait": "safe_no_wait_envio",
+}
+ENGINE_TO_COMMON = {
+    "fastest": "fastest_feasible",
+    "energy": "energy_feasible",
+    "nearest": "nearest_feasible",
+    "min_tw": "min_tw_feasible",
+    "composite": "composite",
+    "replenish": "replenish",
+}
+COMMON_RULES = ["fastest_feasible", "energy_feasible", "nearest_feasible", "min_tw_feasible", "composite", "replenish", "safe_no_wait_envio"]
 
 
 def _normalize_zone(value: object) -> str | None:
@@ -45,6 +75,24 @@ def _normalize_zone(value: object) -> str | None:
     text = str(value).strip()
     match = re.match(r"^(UTAM|UPR)0*(\d+)$", text)
     return f"{match.group(1)}{int(match.group(2))}" if match else text
+
+
+def min_tw_from_candidates(base: Path) -> dict[str, float]:
+    """min(T+W)-feasible sobre la tabla de candidatos del Monte Carlo del envío (filtros del envío)."""
+    c = pd.read_csv(
+        base / "tables" / "table_graph_decision_monte_carlo_candidates.csv",
+        usecols=["state_id", "zone_id", "charger_name", "route_mode", "dynamic_travel_min", "dynamic_energy_kwh", "waiting_min",
+                 "charger_available", "wait_decision_feasible", "battery_decision_feasible"],
+    )
+    c["tw"] = c["dynamic_travel_min"] + c["waiting_min"]
+    f = c.loc[c["battery_decision_feasible"] & c["charger_available"] & c["wait_decision_feasible"]]
+    best = f.sort_values(["state_id", "zone_id", "tw", "dynamic_travel_min", "dynamic_energy_kwh", "charger_name", "route_mode"]).drop_duplicates(["state_id", "zone_id"])
+    return {
+        "served": int(len(best)),
+        "time": float(best["tw"].mean()),
+        "energy": float(best["dynamic_energy_kwh"].mean()),
+        "wait": float(best["waiting_min"].mean()),
+    }
 
 
 def step_metrics(step: str, base: Path, utam: pd.DataFrame, max_snap: float) -> tuple[dict, pd.DataFrame]:
@@ -57,7 +105,6 @@ def step_metrics(step: str, base: Path, utam: pd.DataFrame, max_snap: float) -> 
         base / "tables" / "table_graph_decision_monte_carlo_actions.csv",
         usecols=["state_id", "policy", "zone_id", "invalid_reason"],
     )
-    # Las tablas de S2 ya traen MUNCodigo y MUNNombre: se quitan antes de unir para no crear _x/_y.
     origins = origins.drop(columns=[c for c in ("MUNCodigo", "MUNNombre") if c in origins.columns])
     origins = origins.merge(utam[["zone_id", "MUNCodigo", "MUNNombre"]], on="zone_id", how="left", validate="one_to_one")
     assert origins["MUNCodigo"].notna().all(), f"{step}: orígenes sin municipio en UTAM2023"
@@ -73,6 +120,7 @@ def step_metrics(step: str, base: Path, utam: pd.DataFrame, max_snap: float) -> 
     )
     times = {rule: float(summary.loc[rule, "mean_operational_time_min"]) for rule in FILTERED_RULES}
     winner = min(times, key=times.get)
+    mtw = min_tw_from_candidates(base)
     row = {
         "step": step,
         "description": STEP_LABELS[step],
@@ -110,15 +158,101 @@ def step_metrics(step: str, base: Path, utam: pd.DataFrame, max_snap: float) -> 
     row["winner_time_rule"] = winner
     row["winner_time_mean_min"] = times[winner]
     row["composite_minus_fastest_feasible_min"] = times[COMPOSITE_RULE] - times["fastest_feasible"]
+    # Etapa 1: min(T+W)-feasible sobre los candidatos del paso.
+    assert mtw["served"] == int(summary.loc[COMPOSITE_RULE, "valid_decisions"]), f"{step}: min(T+W) no atiende las mismas decisiones"
+    row["min_tw_mean_time_min"] = mtw["time"]
+    row["min_tw_mean_energy_kwh"] = mtw["energy"]
+    row["min_tw_mean_wait_min"] = mtw["wait"]
+    all_times = {**times, "min_tw": mtw["time"]}
+    row["winner_time_rule_with_min_tw"] = min(all_times, key=all_times.get)
+    row["composite_minus_min_tw_min"] = times[COMPOSITE_RULE] - mtw["time"]
     origins_out = origins[["zone_id", "MUNCodigo", "MUNNombre", "node", "snap_distance_m"]].copy()
     origins_out["step"] = step
     return row, origins_out
+
+
+def common_row_from_envio(row: dict) -> dict:
+    out = {k: row[k] for k in (
+        "step", "description", "graph_nodes", "graph_directed_edges", "origins", "max_origin_snap_m", "mean_origin_snap_m",
+        "monte_carlo_states", "decisions_per_rule", "empty_feasible_sets", "empty_feasible_sets_per_state",
+        "empty_feasible_sets_per_state_ci_lo", "empty_feasible_sets_per_state_ci_hi", "empty_feasible_sets_per_100_decisions",
+        "states_with_empty_set", "diagnostic_infeasible_selections", "diagnostic_infeasible_per_state",
+        "diagnostic_infeasible_per_100_decisions", "served_decisions_filtered_rules")}
+    out.update({"source": row["work_dir"], "network": "N5 (envío)", "engine": "envío (03, 10)", "decisions_per_state": row["decisions_per_rule"] / row["monte_carlo_states"],
+                "diagnostic_down": row["diagnostic_unavailable"], "diagnostic_closed": np.nan, "diagnostic_battery": row["diagnostic_battery"],
+                "diagnostic_saturated": np.nan, "diagnostic_wait": row["diagnostic_wait"]})
+    for old, new in ENVIO_TO_COMMON.items():
+        out[f"{new}_mean_TW_min"] = row[f"{old}_mean_time_min"]
+        out[f"{new}_mean_E_kwh"] = row[f"{old}_mean_energy_kwh"]
+        out[f"{new}_mean_W_min"] = row[f"{old}_mean_wait_min"]
+    out["min_tw_feasible_mean_TW_min"] = row["min_tw_mean_time_min"]
+    out["min_tw_feasible_mean_E_kwh"] = row["min_tw_mean_energy_kwh"]
+    out["min_tw_feasible_mean_W_min"] = row["min_tw_mean_wait_min"]
+    return out
+
+
+def engine_rows(step: str, a: dict, m: dict, boot, graph: pd.Series, origins: pd.DataFrame, description: str) -> list[dict]:
+    rows = []
+    rules, rs, causes = m["rules"], m["rule_sums"], m["causes"]
+    S = a["n_dec"].shape[0]
+    for n, net in enumerate(m["dims"]["network"]):
+        dec = a["n_dec"][:, :, n, 0].sum((1, 2))
+        ne = a["n_nonempty"][:, :, n, 0].sum((1, 2))
+        emp = dec - ne
+        p, lo, hi = boot.ratio(emp[:, None], np.ones((S, 1)))
+        dg = a["diag"][:, :, n, 0].sum((1, 2))  # (S, causes)
+        R = a["rule"][:, :, n, 0].sum((1, 2))  # (S, rules, sums)
+        out = {
+            "step": step if len(m["dims"]["network"]) == 1 else f"{step}-{net}",
+            "description": description,
+            "source": f"data/processed/r1/experiment_{step}_state_sums.npz",
+            "engine": "motor nuevo (15)",
+            "network": net,
+            "graph_nodes": int(graph["nodes"]),
+            "graph_directed_edges": int(graph["directed_edges"]),
+            "origins": int(len(origins)),
+            "max_origin_snap_m": float(origins["snap_distance_m"].max()),
+            "mean_origin_snap_m": float(origins["snap_distance_m"].mean()),
+            "monte_carlo_states": S,
+            "decisions_per_state": float(dec.mean()),
+            "decisions_per_rule": float(dec.sum()),
+            "empty_feasible_sets": float(emp.sum()),
+            "empty_feasible_sets_per_state": float(p[0]),
+            "empty_feasible_sets_per_state_ci_lo": float(lo[0]),
+            "empty_feasible_sets_per_state_ci_hi": float(hi[0]),
+            "empty_feasible_sets_per_100_decisions": float(100 * emp.sum() / dec.sum()),
+            "states_with_empty_set": int((emp > 0).sum()),
+            "diagnostic_infeasible_selections": float(dg.sum()),
+            "diagnostic_infeasible_per_state": float(dg.sum() / S),
+            "diagnostic_infeasible_per_100_decisions": float(100 * dg.sum() / dec.sum()),
+            "served_decisions_filtered_rules": float(ne.sum()),
+        }
+        for ci, cname in enumerate(causes):
+            out[f"diagnostic_{cname}"] = float(dg[:, ci].sum())
+        for ri, rule in enumerate(rules):
+            name = ENGINE_TO_COMMON[rule]
+            out[f"{name}_mean_TW_min"] = float(R[:, ri, rs.index("TW")].sum() / ne.sum())
+            out[f"{name}_mean_E_kwh"] = float(R[:, ri, rs.index("E")].sum() / ne.sum())
+            out[f"{name}_mean_W_min"] = float(R[:, ri, rs.index("W")].sum() / ne.sum())
+        rows.append(out)
+    return rows
+
+
+def finish_common(table: pd.DataFrame) -> pd.DataFrame:
+    rules = [r for r in COMMON_RULES if r != "safe_no_wait_envio"]
+    tw = table[[f"{r}_mean_TW_min" for r in rules]]
+    table["winner_time_rule"] = tw.idxmin(axis=1).str.replace("_mean_TW_min", "", regex=False)
+    table["winner_time_mean_min"] = tw.min(axis=1)
+    table["composite_minus_fastest_feasible_min"] = table["composite_mean_TW_min"] - table["fastest_feasible_mean_TW_min"]
+    table["composite_minus_min_tw_min"] = table["composite_mean_TW_min"] - table["min_tw_feasible_mean_TW_min"]
+    return table
 
 
 def main() -> int:
     started = datetime.now(timezone.utc)
     cfg = load_config()
     paths = r1_paths(cfg)
+    proc, tables = paths["processed_dir"], paths["tables_dir"]
     paths["tables_dir"].mkdir(parents=True, exist_ok=True)
     steps = dict(cfg["paths_r1"]["before_after_dirs"])
     max_snap = float(cfg["origins"]["max_snap_distance_m"])
@@ -127,7 +261,7 @@ def main() -> int:
     utam["zone_id"] = utam["UTAM"].map(_normalize_zone)
     utam["MUNCodigo"] = utam["MUNCodigo"].astype(float).astype(int)
 
-    rows, origin_frames, inputs = [], [], []
+    rows, origin_frames, inputs = [], [], [Path(__file__)]
     for step, rel in steps.items():
         base = ROOT / rel
         row, origins = step_metrics(step, base, utam, max_snap)
@@ -139,6 +273,7 @@ def main() -> int:
             base / "tables" / "table_graph_decision_monte_carlo_summary.csv",
             base / "tables" / "table_monte_carlo_robustness_ci.csv",
             base / "tables" / "table_graph_decision_monte_carlo_actions.csv",
+            base / "tables" / "table_graph_decision_monte_carlo_candidates.csv",
         ]
     table = pd.DataFrame(rows)
     zone_sets = {f["step"].iloc[0]: set(f["zone_id"]) for f in origin_frames}
@@ -153,26 +288,44 @@ def main() -> int:
     changes = wide.reset_index().merge(utam[["zone_id", "UTAMNombre", "LOCNombre", "MUNCodigo", "MUNNombre"]], on="zone_id", how="left")
     for step in steps:
         changes[f"in_{step}"] = changes["zone_id"].isin(zone_sets[step])
-    changes["pattern"] = changes[[f"in_{s}" for s in steps]].apply(
-        lambda r: "+".join(s for s, flag in zip(steps, r) if flag), axis=1
-    )
+    changes["pattern"] = changes[[f"in_{s}" for s in steps]].apply(lambda r: "+".join(s for s, flag in zip(steps, r) if flag), axis=1)
     changes = changes.sort_values(["pattern", "zone_id"]).reset_index(drop=True)
 
-    out_table = paths["tables_dir"] / "table_before_after_S0_S2.csv"
-    out_changes = paths["tables_dir"] / "table_origin_changes_S0_S1_S2.csv"
-    table.to_csv(out_table, index=False)
+    out_s0s2 = tables / "table_before_after_S0_S2.csv"
+    out_changes = tables / "table_origin_changes_S0_S1_S2.csv"
+    table.to_csv(out_s0s2, index=False)
     changes.to_csv(out_changes, index=False)
+
+    # Tabla completa: pasos del envío y pasos del motor nuevo.
+    common = [common_row_from_envio(r) for r in rows]
+    graph = pd.read_csv(tables / "table_graph_coverage_metrics.csv").set_index("metric")["value"]
+    origins_r1 = pd.read_csv(proc / "bogota_origin_nodes.csv")
+    inputs += [tables / "table_graph_coverage_metrics.csv", proc / "bogota_origin_nodes.csv"]
+    bcfg = cfg["experiment"]["bootstrap"]
+    for step in list(cfg["before_after"]["steps_new_engine"]) + ["S5"]:
+        a, m = sum16.load(proc, step)
+        boot = sum16.Boot(a["n_dec"].shape[0], int(bcfg["n"]), int(bcfg["seed"]), float(bcfg["confidence"]))
+        desc = cfg["before_after"][step]["description"] if step in cfg["before_after"] else (
+            "Configuración de la revisión: redes oficiales, Waze y Bitcarrier, energía según D23, horarios, fallas por conector, colas M/M/c; nivel base de q y rho; horas 7, 10, 13, 16 y 19; siete niveles de SoC")
+        common += engine_rows(step, a, m, boot, graph, origins_r1, desc)
+        inputs += [proc / f"experiment_{step}_state_sums.npz", proc / f"experiment_{step}_meta.json"]
+    full = finish_common(pd.DataFrame(common))
+    out_full = tables / "table_before_after.csv"
+    full.to_csv(out_full, index=False)
+
     write_manifest(
         paths["logs_dir"] / "build_before_after_tables_manifest.json",
         script="scripts/18_build_before_after_tables.py",
-        task="C4 y C13 (S0 a S2)",
+        task="C4 y C13 (S0 a S5)",
         started=started,
-        inputs=[Path(__file__), ROOT / "src/routing_ev/r1_io.py", *inputs],
-        outputs=[out_table, out_changes],
+        inputs=[*inputs, ROOT / "src/routing_ev/r1_io.py"],
+        outputs=[out_s0s2, out_changes, out_full],
+        seed=int(bcfg["seed"]),
         extra={"steps": steps, "pattern_counts": changes["pattern"].value_counts().to_dict()},
     )
-    print(table.T.to_string())
-    print(changes["pattern"].value_counts().to_string())
+    cols = ["step", "monte_carlo_states", "decisions_per_state", "empty_feasible_sets_per_100_decisions", "diagnostic_infeasible_per_100_decisions",
+            "fastest_feasible_mean_TW_min", "min_tw_feasible_mean_TW_min", "composite_mean_TW_min", "energy_feasible_mean_E_kwh", "winner_time_rule"]
+    print(full[cols].to_string(index=False))
     return 0
 
 
