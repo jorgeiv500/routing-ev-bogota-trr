@@ -7,6 +7,9 @@ __pycache__/
 .venv/
 venv/
 
+# Área de trabajo de corridas de reproducción (no se versiona).
+work/
+
 # Local downloads and large rebuildable geospatial products.
 data/raw/
 data/processed/*.pkl

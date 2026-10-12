@@ -798,7 +798,9 @@ def main() -> int:
     cfg = load_config()
     tables_dir = ROOT / cfg["paths"]["tables_dir"]
     logs_dir = ROOT / cfg["paths"]["logs_dir"]
-    trr_dir = ROOT / "paper" / "trr"
+    # Ruta configurable (paths.latex_dir); por defecto paper/trr, como antes.
+    trr_dir = ROOT / cfg["paths"].get("latex_dir", "paper/trr")
+    trr_dir.mkdir(parents=True, exist_ok=True)
     decomposition, _state = build_failure_tables(tables_dir)
     soft_penalty = build_soft_penalty_table(tables_dir)
     distributions = build_monte_carlo_distribution_table(tables_dir)

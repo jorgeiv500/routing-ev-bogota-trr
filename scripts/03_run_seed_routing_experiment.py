@@ -1265,7 +1265,10 @@ def main() -> int:
     routes_gdf = gpd.GeoDataFrame(features, geometry="geometry", crs="EPSG:4326")
     routes_gdf.to_file(processed_dir / "bogota_seed_routes.geojson", driver="GeoJSON")
 
-    card_path = ROOT / "docs" / "experiment_card.md"
+    # Ruta configurable (paths.docs_dir); por defecto docs/, como antes.
+    docs_dir = ROOT / cfg["paths"].get("docs_dir", "docs")
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    card_path = docs_dir / "experiment_card.md"
     best = summary.sort_values(["mean_energy_kwh", "mean_travel_min"]).iloc[0]
     card_path.write_text(
         "\n".join(
