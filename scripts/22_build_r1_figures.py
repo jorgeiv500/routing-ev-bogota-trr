@@ -1,22 +1,30 @@
-"""Figuras del manuscrito revisado (R1): área de estudio, método, RQ1 y RQ2.
+"""Figuras del manuscrito revisado (R1): área de estudio, método, RQ1, mapa por UTAM, RQ2 y RQ3.
 
-Lee solo tablas y capas ya producidas por los scripts 02, 11, 12, 12b, 15 y 16; no recalcula el
+Lee solo tablas y capas ya producidas por los scripts 02, 11, 12, 12b, 15, 16 y 20; no recalcula el
 experimento. Escribe cada figura en PDF vectorial y en PNG de 600 dpi en [paths_r1].figures_dir y un
 manifiesto con entradas y salidas (SHA-256) en [paths_r1].logs_dir.
+
+Comando: `.venv/bin/python scripts/22_build_r1_figures.py`.
 
 Figuras (los textos dentro de la figura van en inglés, como el manuscrito):
 
 - fig_r1_study_area: (a) UTAM analizadas con el estrato de carga y los sitios de las tres redes;
   (b) aristas del grafo con velocidad Waze y con razón diaria Bitcarrier. EPSG de [project].map_epsg.
 - fig_r1_method: (a) los cinco pasos del método; (b) regímenes de información y recurso tras una
-  llegada fallida. Esquema sin cifras.
+  llegada fallida (regla de la etapa 2: cola solo si el sitio está abierto, tiene un punto DC que
+  funciona y la espera realizada no supera W barra). Esquema sin cifras.
 - fig_r1_rq1_empty_set: probabilidad de conjunto factible vacío según el SoC, por red, con IC 95 %,
   un panel por ocupación rho (con q base); causa del vacío por red y SoC en el nivel base.
+- fig_r1_empty_by_utam: probabilidad de conjunto vacío por UTAM de origen con SoC 0,20 (especificación
+  9b; columna `soc020` del GeoJSON de 20), nivel base, un panel por red, misma escala de color.
 - fig_r1_rq2_ranking: compromiso tiempo-energía de las reglas (diferencias pareadas con la mejor regla
   en cada criterio, con IC 95 %), un panel por red; distribución del regret de T+W frente a min(T+W).
+- fig_r1_rq3_information: por red y régimen de información, proporción de decisiones que cargan,
+  tiempo hasta empezar a cargar frente al régimen completo (decisiones comunes), llegadas fallidas y
+  varamientos por 1.000 decisiones; demanda fija (marcador lleno) y adaptada (marcador hueco).
 
 Ninguna cifra de resultados está escrita en el código: todo valor que aparece en una figura sale de los
-archivos de entrada. Las únicas constantes son de presentación (tamaños, colores, rótulos).
+archivos de entrada. Las únicas constantes son de presentación (tamaños, colores, rótulos, clases).
 """
 
 from __future__ import annotations
@@ -123,6 +131,27 @@ SITE_GROUP_STYLE = {
 SITE_AREA_PER_POINT = 22.0  # pt^2 por punto de carga DC
 MAP_MARGIN_M = 700.0
 SCALEBAR_KM = 5
+
+# Mapa por UTAM (D22): SoC del mapa (especificación 9b) y bordes de clase en % (presentación, no resultados).
+MAP_SOC = 0.20
+EMPTY_CLASS_EDGES = (0, 5, 10, 25, 50, 75, 100)
+UTAM_MAP_SITE_AREA = 20.0  # pt^2, igual para todos los sitios
+
+# RQ3: regímenes de la figura (claves de [stage2.regimes]) y demandas ([stage2].demand_models).
+REGIME_ORDER = ["static", "static_rank_only", "availability", "complete"]
+REGIME_LABEL = {
+    "static": "Static, filtered",
+    "static_rank_only": "Static, ranking only",
+    "availability": "Availability",
+    "complete": "Full",
+}
+REGIME_STYLE = {
+    "static": dict(color=OI["vermillion"], marker="s"),
+    "static_rank_only": dict(color=OI["orange"], marker="D"),
+    "availability": dict(color=OI["blue"], marker="^"),
+    "complete": dict(color=OI["black"], marker="o"),
+}
+DEMAND_ORDER = ["fixed", "adaptive"]
 
 FIG_SIZES: dict = {}  # tamaño final y caja de contenido de cada figura (va al manifiesto)
 BOUNDARY_LS = (0, (4, 2))
@@ -451,7 +480,7 @@ def _arrow(ax, p0, p1, label="", label_xy=None, ls="-", conn="arc3", ha="center"
 
 def fig_method(P: dict, written: list[Path]) -> None:
     ha_ = 1.95  # alto del panel (a), en pulgadas
-    hb_ = 3.05  # alto del panel (b)
+    hb_ = 3.66  # alto del panel (b)
     sep = 0.2
     tot = ha_ + hb_ + sep
     fig = plt.figure(figsize=(FULL_WIDTH_IN, tot))
@@ -485,50 +514,67 @@ def fig_method(P: dict, written: list[Path]) -> None:
     _arrow(axa, (5.18, ym), (5.34, ym), "no", (5.26, ym + 0.03))
     _arrow(axa, (4.82, ym - 0.34), (4.82, 0.56), "yes", (4.88, (ym - 0.34 + 0.56) / 2), ha="left", va="center")
 
-    # (b) regímenes de información y recurso
+    # (b) regímenes de información y recurso (etapa 2, src/routing_ev/stage2.py: simulate_regime)
     axb.text(0.0, hb_, "(b)", ha="left", va="top", fontsize=PANEL_PT, fontweight="bold")
-    axb.text(1.0, hb_ - 0.01, "Information regime\n(known at the decision)", ha="center", va="top",
-             fontsize=FONT_PT + 0.5, fontweight="bold")
-    rx0, rx1, rh = 0.0, 2.0, 0.74
+    axb.text(0.32, hb_ - 0.01, "Information regime: what the van knows when it filters and ranks "
+             "(all regimes know the day's travel times)", ha="left", va="top", fontsize=FONT_PT, style="italic")
+    ry0, ry1 = 2.62, 3.50
     reg_boxes = [
-        (1.70, "Static", "Sites, opening hours, DC points,\ntravel times. Assumes every\npoint works and the expected wait"),
-        (0.86, "Availability", "Static, plus which sites have\n≥1 working DC point.\nAssumes the expected wait"),
-        (0.02, "Full", "Availability, plus the\ncurrent wait at each site"),
+        ((0.0, 2.38), "Static (filtered / ranking only)",
+         "Sites, opening hours and DC points.\nAssumes every point works and the\nexpected wait, which filters and\n"
+         "ranks (filtered) or only ranks"),
+        ((2.52, 4.52), "Availability",
+         "Static, plus which sites have\n≥1 working DC point. The\nexpected wait filters and ranks"),
+        ((4.66, 6.5), "Full",
+         "Availability, plus the\nrealized wait at each site,\nwhich filters and ranks"),
     ]
-    for yb, title, body in reg_boxes:
-        _box(axb, rx0, yb, rx1, yb + rh, title, body)
-    # conector común: cualquiera de los tres regímenes alimenta la decisión
-    xc = 2.17
-    mids = [yb + rh / 2 for yb, _, _ in reg_boxes]
-    yA = 2.33
-    for ymid in mids:
-        axb.plot([rx1, xc], [ymid, ymid], color="black", lw=0.8, zorder=1)
-    axb.plot([xc, xc], [min(mids), yA], color="black", lw=0.8, zorder=1)
-    A = (2.38, 2.02, 3.98, 2.64)
-    B = (4.28, 2.02, 5.48, 2.64)
-    _arrow(axb, (xc, yA), (A[0], yA))
+    for (x0, x1), title, body in reg_boxes:
+        _box(axb, x0, ry0, x1, ry1, title, body)
+    A = (0.0, 1.42, 1.95, 2.00)
+    B = (2.20, 1.42, 3.22, 2.00)
+    dcx, dcy, dhw, dhh = 4.20, 1.71, 0.92, 0.52
+    D = (5.36, 1.42, 6.5, 2.00)
+    E = (5.36, 0.30, 6.5, 0.78)
+    F = (3.28, 0.42, 5.12, 1.00)
+    G = (0.0, 0.0, 2.42, 0.86)
+    # conector común: el régimen que se corre alimenta la decisión
+    ybus = 2.42
+    xa = (A[0] + A[2]) / 2
+    for (x0, x1), _, _ in reg_boxes:
+        xm = (x0 + x1) / 2
+        axb.plot([xm, xm], [ry0, ybus], color="black", lw=0.8, zorder=1)
+    axb.plot([xa, (reg_boxes[-1][0][0] + reg_boxes[-1][0][1]) / 2], [ybus, ybus], color="black", lw=0.8, zorder=1)
+    _arrow(axb, (xa, ybus), (xa, A[3]))
     _box(axb, *A, "Filter and rank from the\ncurrent position with the\nregime's information")
-    axb.text(A[0], A[3] + 0.07, "An empty $\\mathcal{F}$ at the first decision is an abstention, as in (a)",
-             ha="left", va="bottom", fontsize=FONT_PT, style="italic")
     _box(axb, *B, "Travel to the\nselected site")
-    dcx, dcy, dhw, dhh = 4.80, 1.38, 0.66, 0.38
-    _diamond(axb, dcx, dcy, dhw, dhh, "Open with ≥1\nworking DC point\non arrival?")
-    D = (5.72, 1.02, 6.5, 1.74)
-    _box(axb, *D, "Join the\nqueue; the\nrealized wait\ncounts")
-    E = (5.72, 0.02, 6.5, 0.56)
+    _diamond(axb, dcx, dcy, dhw, dhh, "Open, ≥1 working\nDC point and realized\nwait ≤ $\\overline{W}$?")
+    _box(axb, *D, "Join the queue;\nthe realized\nwait counts")
     _box(axb, *E, "Start\ncharging", fill="#e6e6e6")
-    F = (2.38, 1.08, 3.98, 1.68)
-    _box(axb, *F, "Failed arrival: the van\nlearns the state of\nthat site")
-    H = (2.38, 0.02, 3.98, 0.56)
-    _box(axb, *H, "Stranded", fill="#e6e6e6")
-    _arrow(axb, (A[2], yA), (B[0], yA))
-    _arrow(axb, (dcx, B[1]), (dcx, dcy + dhh))
+    _box(axb, *F, "Failed arrival: go on to\nthe next site; this one is\nnot visited again")
+    axb.add_patch(FancyBboxPatch((G[0], G[1]), G[2] - G[0], G[3] - G[1], boxstyle="round,pad=0,rounding_size=0.05",
+                                 facecolor="#e6e6e6", edgecolor="black", lw=0.8, zorder=2))
+    axb.text(G[0] + 0.1, G[3] - 0.06, "Does not charge", ha="left", va="top", fontsize=FONT_PT + 0.5,
+             fontweight="bold", zorder=3)
+    axb.text(G[0] + 0.1, G[3] - 0.25,
+             "Abstain: $\\mathcal{F}$ empty at the origin\nStranded: no unvisited site within reach\n"
+             "No option: no site feasible to the regime\nSearch exhausted: third failed arrival",
+             ha="left", va="top", fontsize=FONT_PT, zorder=3, linespacing=1.25)
+    ym = (A[1] + A[3]) / 2
+    _arrow(axb, (A[2], ym), (B[0], ym))
+    _arrow(axb, (B[2], ym), (dcx - dhw, dcy))
     _arrow(axb, (dcx + dhw, dcy), (D[0], dcy), "yes", ((dcx + dhw + D[0]) / 2, dcy + 0.03))
     _arrow(axb, ((D[0] + D[2]) / 2, D[1]), ((E[0] + E[2]) / 2, E[3]))
-    _arrow(axb, (dcx - dhw, dcy), (F[2], dcy), "no", ((dcx - dhw + F[2]) / 2, dcy + 0.03))
-    _arrow(axb, (3.18, F[3]), (3.18, A[1]), "a usable site\nis reachable", (3.25, (F[3] + A[1]) / 2), ha="left", va="center")
-    _arrow(axb, (3.18, F[1]), (3.18, H[3]), "no usable site reachable\nabove the reserve", (3.25, (F[1] + H[3]) / 2),
-           ha="left", va="center")
+    _arrow(axb, (dcx, dcy - dhh), (dcx, F[3]), "no", (dcx + 0.06, (dcy - dhh + F[3]) / 2), ha="left", va="center")
+    # sin opción conocida desde la posición actual: abstención en el origen; varado o sin opción en el recurso
+    _arrow(axb, (0.45, A[1]), (0.45, G[3]), "$\\mathcal{F}$ empty", (0.52, (A[1] + G[3]) / 2), ha="left", va="center")
+    # vuelta al filtro con menos de tres llegadas fallidas; búsqueda agotada en la tercera
+    yr = 0.95
+    xr = 1.62
+    axb.plot([F[0], xr], [yr, yr], color="black", lw=0.8, zorder=1)
+    _arrow(axb, (xr, yr), (xr, A[1]))
+    axb.text((xr + F[0]) / 2 + 0.05, yr + 0.04, "fewer than three\nfailed arrivals", ha="center", va="bottom",
+             fontsize=FONT_PT, style="italic", zorder=3)
+    _arrow(axb, (F[0], 0.56), (G[2], 0.56), "third failed\narrival", ((F[0] + G[2]) / 2, 0.50), va="top")
 
     save(fig, P["figures_dir"], "fig_r1_method", written)
 
@@ -796,6 +842,250 @@ def fig_rq2(cfg: dict, P: dict, inputs: list[Path], written: list[Path]) -> dict
     return out
 
 
+# ---------------------------------------------------------------------------------------------
+# Figura: RQ1 por UTAM (D22)
+# ---------------------------------------------------------------------------------------------
+
+
+def fig_empty_by_utam(cfg: dict, P: dict, inputs: list[Path], written: list[Path]) -> dict:
+    """Coropletas de P(conjunto vacío) por UTAM de origen con el SoC del mapa, un panel por red.
+
+    Fuente: GeoJSON de 20 (nivel base, demanda fija, información completa, horas juntas). Mismas clases y
+    misma escala de color en todos los paneles; sitios de cada red encima con la forma de la Fig. 2.
+    """
+    epsg = int(cfg["project"]["map_epsg"])
+    muni = cfg["origins"]["municipality_code"]
+    networks = cfg["experiment"]["networks"]
+    assert any(np.isclose(MAP_SOC, float(s)) for s in cfg["experiment"]["soc_levels"]), "SoC del mapa fuera de la rejilla"
+    tag = f"soc{MAP_SOC:.2f}".replace(".", "")
+    geo_path = P["tables_dir"] / "table_d22_empty_by_utam.geojson"
+    sites_csv = P["processed_dir"] / "charger_sites_r1.csv"
+    utam_dir = ROOT / cfg["local_inputs"]["utam_shapefile_dir"]
+    utam_shp = next(utam_dir.glob("*.shp"))
+    inputs += [geo_path, sites_csv, utam_shp]
+
+    geo = gpd.read_file(geo_path).to_crs(epsg)
+    cols = {n: f"p_empty_pct_{n}_{tag}" for n in networks}
+    missing = [c for c in cols.values() if c not in geo.columns]
+    assert not missing, f"columnas ausentes en el GeoJSON: {missing}"
+    utam = gpd.read_file(utam_shp).to_crs(epsg)
+    u_dc = utam[utam["MUNCodigo"] == muni]
+    reg = pd.read_csv(P["tables_dir"] / "table_origin_registry.csv")
+    analyzed = set(reg.loc[reg["included"], "UTAM"])
+    assert len(analyzed) == len(geo), "el GeoJSON no tiene una fila por UTAM analizada"
+    u_not = u_dc[~u_dc["UTAM"].isin(analyzed)]
+    dc_union = shapely.union_all(u_dc.geometry.buffer(1.0).to_numpy()).buffer(-1.0)
+
+    raw_sites = pd.read_csv(sites_csv)
+    groups = _site_groups(raw_sites)
+    sg = gpd.GeoDataFrame(groups, geometry=gpd.points_from_xy(groups["lon"], groups["lat"]), crs=4326).to_crs(epsg)
+
+    b_an = geo.total_bounds
+    b_s = sg.total_bounds
+    extent = (min(b_an[0], b_s[0]) - MAP_MARGIN_M, min(b_an[1], b_s[1]) - MAP_MARGIN_M,
+              max(b_an[2], b_s[2]) + MAP_MARGIN_M, max(b_an[3], b_s[3]) + MAP_MARGIN_M)
+    frame = box(*extent)
+    bnd = shapely.intersection(shapely.boundary(dc_union), frame)
+    boundary_lines = [np.asarray(shapely.get_coordinates(g)) for g in shapely.get_parts(shapely.line_merge(bnd))]
+
+    # Clases: 0 exacto en blanco; las demás con cividis invertida (más oscuro = más vacíos), legible en gris.
+    edges = EMPTY_CLASS_EDGES
+    cmap = matplotlib.colormaps["cividis_r"]
+    class_colors = ["#ffffff"] + [matplotlib.colors.to_hex(cmap(v)) for v in np.linspace(0.12, 1.0, len(edges) - 1)]
+    class_labels = ["0"] + [(">" if i == 0 else "") + f"{edges[i]:g} to " + ("<" if i + 1 < len(edges) - 1 else "")
+                            + f"{edges[i + 1]:g}" for i in range(len(edges) - 1)]
+
+    def classify(v: np.ndarray) -> np.ndarray:
+        k = np.searchsorted(np.asarray(edges[1:-1], dtype=float), v, side="right") + 1  # 1..len-1 para v > 0
+        return np.where(v <= 0.0, 0, k)
+
+    w = extent[2] - extent[0]
+    h = extent[3] - extent[1]
+    gap = 0.07
+    panel_w = (FULL_WIDTH_IN - 2 * gap) / 3
+    panel_h = panel_w * h / w
+    legend_h = 1.30
+    title_h = 0.24
+    fig_h = panel_h + legend_h + title_h
+    fig = plt.figure(figsize=(FULL_WIDTH_IN, fig_h))
+    counts = {}
+    for i, net in enumerate(networks):
+        ax = fig.add_axes([i * (panel_w + gap) / FULL_WIDTH_IN, legend_h / fig_h, panel_w / FULL_WIDTH_IN, panel_h / fig_h])
+        v = geo[cols[net]].to_numpy(dtype=float)
+        assert np.all((v >= 0) & (v <= 100)), "probabilidad fuera de [0, 100]"
+        cls = classify(v)
+        counts[net] = {class_labels[k]: int((cls == k).sum()) for k in range(len(class_colors))}
+        g = geo.assign(_c=[class_colors[k] for k in cls]).clip(frame)
+        g.plot(ax=ax, color=g["_c"], edgecolor="#9a9a9a", lw=0.2)
+        if not u_not.empty:
+            u_not.clip(frame).plot(ax=ax, facecolor="white", edgecolor=MAP_COLORS["hatch_edge"], lw=0.25, hatch="....")
+        ax.add_collection(LineCollection(boundary_lines, colors=MAP_COLORS["dc_boundary"], linewidths=0.9,
+                                         linestyles=[BOUNDARY_LS], zorder=4))
+        in_net = sg[sg["networks"].str.split(",").apply(lambda s, n=net: n in s)]
+        n_sites = int(raw_sites[(raw_sites["network"] == net) & raw_sites["included"]].shape[0])
+        for grp in ["n5", "dc2025_both", "dc2025_only", "dc2026_only"]:
+            st = SITE_GROUP_STYLE[grp]
+            d = in_net[in_net["group"] == grp]
+            if d.empty:
+                continue
+            ax.scatter(d.geometry.x, d.geometry.y, s=UTAM_MAP_SITE_AREA, marker=st["marker"], facecolor=st["facecolor"],
+                       edgecolor="white" if st["edgecolor"] == "white" else st["edgecolor"], linewidths=0.8, zorder=10)
+            if grp == "dc2025_only":  # borde blanco exterior para que el cuadrado hueco se vea sobre clases oscuras
+                ax.scatter(d.geometry.x, d.geometry.y, s=UTAM_MAP_SITE_AREA * 1.9, marker="s", facecolor="none",
+                           edgecolor="white", linewidths=0.6, zorder=9)
+        ax.set_xlim(extent[0], extent[2])
+        ax.set_ylim(extent[1], extent[3])
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        for sp in ax.spines.values():
+            sp.set_linewidth(0.6)
+        ax.text(0.0, 1.0 + 0.05 / panel_h, f"({'abc'[i]}) {NETWORK_LABEL[net]}, {n_sites} sites", transform=ax.transAxes,
+                ha="left", va="bottom", fontsize=PANEL_PT, fontweight="bold")
+        if i == 0:
+            _scalebar(ax, extent, SCALEBAR_KM)
+            _north_arrow(ax, extent)
+        assert len(in_net) <= n_sites  # Unicentro 1 y 2 comparten ubicación: un marcador
+
+    cls_handles = [Patch(facecolor=c, edgecolor="#7f7f7f", lw=0.5, label=l) for c, l in zip(class_colors, class_labels)]
+    leg_other = []
+    for grp in ["n5", "dc2025_both", "dc2025_only", "dc2026_only"]:
+        st = SITE_GROUP_STYLE[grp]
+        leg_other.append(Line2D([], [], lw=0, marker=st["marker"], markerfacecolor=st["facecolor"],
+                                markeredgecolor=st["edgecolor"] if st["edgecolor"] != "white" else "black",
+                                markeredgewidth=0.7, ms=5.5, label=st["label"]))
+    leg_other += [Patch(facecolor="white", edgecolor=MAP_COLORS["hatch_edge"], lw=0.5, hatch="....", label="D.C. UTAM not analyzed"),
+                  Line2D([], [], color="black", lw=0.9, ls=BOUNDARY_LS, label="Bogotá D.C. boundary")]
+    top_y = (legend_h - 0.10) / fig_h
+    common = dict(loc="upper left", frameon=False, borderaxespad=0.0, labelspacing=0.3, alignment="left")
+    fig.legend(handles=cls_handles, title=f"Empty feasible set at {100 * MAP_SOC:.0f}% SoC (% of decisions)",
+               bbox_to_anchor=(0.0, top_y), ncol=2, handlelength=1.6, columnspacing=1.2, **common)
+    fig.legend(handles=leg_other, title="Charging sites and areas", bbox_to_anchor=(3.42 / FULL_WIDTH_IN, top_y), ncol=1,
+               handlelength=1.6, **common)
+    save(fig, P["figures_dir"], "fig_r1_empty_by_utam", written)
+    return {"soc": MAP_SOC, "class_edges_pct": list(edges), "utam_per_class": counts}
+
+
+# ---------------------------------------------------------------------------------------------
+# Figura: RQ3, valor de la información sobre los cargadores
+# ---------------------------------------------------------------------------------------------
+
+
+def fig_rq3(cfg: dict, P: dict, inputs: list[Path], written: list[Path]) -> dict:
+    x = cfg["experiment"]
+    s2 = cfg["stage2"]
+    reg_csv = P["tables_dir"] / "table_rq3_regimes.csv"
+    dif_csv = P["tables_dir"] / "table_rq3_regime_differences.csv"
+    inputs += [reg_csv, dif_csv]
+    r = pd.read_csv(reg_csv, dtype={"soc": str})
+    d = pd.read_csv(dif_csv, dtype={"soc": str})
+    networks = x["networks"]
+    q_base, rho_base = float(x["q_base"]), float(x["rho_base"])
+    rule = s2["rq3_rules"][0]  # min(T+W), la regla base de RQ3
+    demands = list(s2["demand_models"])
+    assert demands == DEMAND_ORDER, f"demandas no previstas: {demands}"
+    for reg in REGIME_ORDER:
+        assert reg in s2["regimes"], f"régimen ausente del TOML: {reg}"
+    ref = "complete"
+    pairs = [list(p) for p in s2["regime_comparisons"]]
+    for reg in REGIME_ORDER:
+        if reg != ref:
+            assert [reg, ref] in pairs, f"comparación ausente: {reg} - {ref}"
+
+    def base(df):
+        return df[np.isclose(df["q"], q_base) & np.isclose(df["rho"], rho_base) & (df["soc"] == "todos") & (df["rule"] == rule)]
+
+    rb = base(r)
+    db = base(d)
+    assert rb["level"].nunique() == 1 and db["level"].nunique() == 1, "nivel base ambiguo"
+
+    def get_r(dem, net, reg, metric):
+        row = rb[(rb["demand"] == dem) & (rb["network"] == net) & (rb["regime"] == reg) & (rb["metric"] == metric)]
+        assert len(row) == 1, (dem, net, reg, metric, len(row))
+        row = row.iloc[0]
+        return float(row["value"]), float(row["ci_lo"]), float(row["ci_hi"]), float(row["decisions"])
+
+    def get_d(dem, net, reg):
+        row = db[(db["demand"] == dem) & (db["network"] == net) & (db["regime_a"] == reg) & (db["regime_b"] == ref)
+                 & (db["metric"] == "time_to_charge_min_a_minus_b_common")]
+        assert len(row) == 1, (dem, net, reg, len(row))
+        row = row.iloc[0]
+        return float(row["value"]), float(row["ci_lo"]), float(row["ci_hi"])
+
+    # Mismo denominador en (a), (c) y (d): todas las decisiones de la celda, iguales entre regímenes y redes.
+    dens = {get_r(dem, net, reg, "charged_pct")[3] for dem in demands for net in networks for reg in REGIME_ORDER}
+    assert len(dens) == 1, f"denominadores distintos entre regímenes o redes: {dens}"
+
+    fig = plt.figure(figsize=(FULL_WIDTH_IN, 5.2))
+    gs = fig.add_gridspec(2, 2, hspace=0.26, wspace=0.30, left=0.105, right=0.99, top=0.885, bottom=0.055)
+    axes = [fig.add_subplot(gs[i // 2, i % 2]) for i in range(4)]
+    panels = [
+        ("a", "charged_pct", "Decisions that start charging\n(% of all decisions)"),
+        ("b", "time_common", "Extra time to start charging\nover full information (min)"),
+        ("c", "failed_arrivals_per_1000", "Failed arrivals\nper 1,000 decisions"),
+        ("d", "stranded_per_1000", "Strandings\nper 1,000 decisions"),
+    ]
+    reg_off = dict(zip(REGIME_ORDER, np.linspace(-0.33, 0.33, len(REGIME_ORDER))))
+    dem_off = {"fixed": -0.045, "adaptive": 0.045}
+    out = {}
+    for ax, (letter, metric, ylab) in zip(axes, panels):
+        ymax = 0.0
+        for gi, net in enumerate(networks):
+            for reg in REGIME_ORDER:
+                if metric == "time_common" and reg == ref:
+                    continue
+                st = REGIME_STYLE[reg]
+                for dem in demands:
+                    if metric == "time_common":
+                        v, lo, hi = get_d(dem, net, reg)
+                    else:
+                        v, lo, hi, _ = get_r(dem, net, reg, metric)
+                    xx = gi + reg_off[reg] + dem_off[dem]
+                    ax.errorbar(xx, v, yerr=[[v - lo], [hi - v]], fmt=st["marker"], ms=4.2, color=st["color"],
+                                mfc=st["color"] if dem == "fixed" else "white", mec=st["color"], mew=0.9,
+                                elinewidth=0.8, capsize=1.2, zorder=3)
+                    ymax = max(ymax, hi)
+                    out.setdefault(metric, {}).setdefault(net, {}).setdefault(reg, {})[dem] = round(v, 3)
+        ax.set_xlim(-0.5, len(networks) - 0.5)
+        ax.set_xticks(range(len(networks)))
+        ax.set_xticklabels([NETWORK_LABEL[n] for n in networks], fontsize=LABEL_PT)
+        ax.tick_params(axis="x", length=0)
+        for b in np.arange(0.5, len(networks) - 0.5, 1.0):
+            ax.axvline(b, color="#cfcfcf", lw=0.6, zorder=0)
+        ax.grid(axis="y", color="#e8e8e8", lw=0.5)
+        ax.set_axisbelow(True)
+        ax.set_ylabel(ylab)
+        if metric == "charged_pct":
+            ax.set_ylim(0, 100)
+        elif metric == "time_common":
+            ax.set_ylim(0, ymax * 1.25)
+        else:  # los ceros del régimen completo quedan visibles sobre el eje
+            ax.set_ylim(-0.025 * ymax * 1.12, ymax * 1.12)
+        ax.text(0.015, 0.975, f"({letter})", transform=ax.transAxes, ha="left", va="top", fontsize=PANEL_PT,
+                fontweight="bold", bbox=dict(facecolor="white", edgecolor="none", pad=0.8, alpha=0.9))
+        if metric == "time_common":
+            ax.axhline(0.0, color=REGIME_STYLE[ref]["color"], lw=1.0, zorder=2)
+            ax.text(0.98, 0.03, "Full information = 0", transform=ax.transAxes, ha="right", va="bottom", fontsize=FONT_PT,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.8))
+            ax.text(0.105, 0.968, "Paired, over decisions that\ncharge under both regimes", transform=ax.transAxes,
+                    ha="left", va="top", fontsize=FONT_PT, style="italic")
+    # Leyenda común arriba
+    handles = [Line2D([], [], lw=0, marker=REGIME_STYLE[g]["marker"], color=REGIME_STYLE[g]["color"], ms=5,
+                      mfc=REGIME_STYLE[g]["color"], mec=REGIME_STYLE[g]["color"], label=REGIME_LABEL[g]) for g in REGIME_ORDER]
+    handles += [
+        Line2D([], [], lw=0, marker="o", color="#4d4d4d", ms=5, mfc="#4d4d4d", label="Fixed demand (filled)"),
+        Line2D([], [], lw=0, marker="o", color="#4d4d4d", ms=5, mfc="white", label="Adaptive demand (open)"),
+        matplotlib.container.ErrorbarContainer(
+            (Line2D([], [], lw=0), None, [LineCollection([], color="#4d4d4d", lw=0.8)]), has_yerr=True, label="95% CI"),
+    ]
+    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.53, 1.0),
+               handlelength=1.4, columnspacing=1.6)
+    save(fig, P["figures_dir"], "fig_r1_rq3_information", written)
+    return {"rule": rule, "q": q_base, "rho": rho_base, "decisions_per_cell": int(dens.pop()), "values": out}
+
+
 def main() -> None:
     started = datetime.now(timezone.utc)
     cfg = load_config()
@@ -808,9 +1098,11 @@ def main() -> None:
     info["study_area"] = fig_study_area(cfg, P, inputs, written)
     fig_method(P, written)
     info["rq1"] = fig_rq1(cfg, P, inputs, written)
+    info["empty_by_utam"] = fig_empty_by_utam(cfg, P, inputs, written)
     info["rq2"] = fig_rq2(cfg, P, inputs, written)
-    write_manifest(P["logs_dir"] / "build_r1_figures_manifest.json", script="scripts/19_build_r1_figures.py",
-                   task="Figuras R1: área de estudio, método, RQ1 y RQ2", started=started,
+    info["rq3"] = fig_rq3(cfg, P, inputs, written)
+    write_manifest(P["logs_dir"] / "build_r1_figures_manifest.json", script="scripts/22_build_r1_figures.py",
+                   task="Figuras R1: área de estudio, método, RQ1, mapa por UTAM, RQ2 y RQ3", started=started,
                    inputs=sorted(set(inputs)), outputs=written, extra={"figures": info, "figure_sizes": FIG_SIZES, "png_dpi": PNG_DPI,
                                                                         "matplotlib": matplotlib.__version__})
     for path in written:
