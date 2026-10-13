@@ -455,7 +455,52 @@ def criticality_table(ct: pd.DataFrame, proc: Path, boot, sites: pd.DataFrame) -
     return t.sort_values(["network", "soc", "rank_in_network"]).reset_index(drop=True)
 
 
+M21_REG_METRICS = ["charged_pct", "failed_arrivals_per_1000", "stranded_per_1000", "no_option_per_1000", "exhausted_per_1000",
+                   "abstain_per_1000", "time_to_charge_min", "wait_min"]
+M21_DIFF_METRICS = ["time_to_charge_min_a_minus_b_common", "wait_min_a_minus_b_common", "charged_pct_a_minus_b",
+                    "failed_arrivals_per_1000_a_minus_b", "stranded_per_1000_a_minus_b"]
+
+
+def m21_table(proc: Path, boot) -> pd.DataFrame:
+    """Hallazgo M2-1: availability_functional frente a static, static_rank_only, availability y complete. Nivel base,
+    min(T+W), todos los SoC, demanda fija y adaptada. Formato largo: filas de régimen (comparison vacío) y filas de
+    diferencia pareada a menos b. "stranded" es la búsqueda sin servicio (unserved detour)."""
+    out = []
+    for demand in ("fixed", "adaptive"):
+        t = rq3_tables(proc, f"m21_{demand}", boot, demand)
+        lg = t["long"].query("level == 0 and soc == 'todos' and rule == 'min_tw' and metric in @M21_REG_METRICS")
+        out.append(lg.assign(regime_a=lg["regime"], regime_b="", n_common=np.nan)[
+            ["demand", "network", "q", "rho", "rule", "regime_a", "regime_b", "metric", "value", "ci_lo", "ci_hi", "decisions", "n_common"]])
+        df = t["diffs"].query("level == 0 and soc == 'todos' and rule == 'min_tw' and metric in @M21_DIFF_METRICS")
+        out.append(df.assign(decisions=np.nan, n_common=df["both_charged"])[
+            ["demand", "network", "q", "rho", "rule", "regime_a", "regime_b", "metric", "value", "ci_lo", "ci_hi", "decisions", "n_common"]])
+    res = pd.concat(out, ignore_index=True)
+    res["metric"] = res["metric"].str.replace("stranded", "unserved_detours", regex=False)
+    return res
+
+
+def main_m21() -> int:
+    """Solo la tabla de M2-1 (no recalcula las demás tablas de la etapa 2)."""
+    started = datetime.now(timezone.utc)
+    cfg = load_config()
+    paths = r1_paths(cfg)
+    proc, tables = paths["processed_dir"], paths["tables_dir"]
+    bcfg = cfg["experiment"]["bootstrap"]
+    boot = sum16.Boot(int(cfg["experiment"]["n_states"]), int(bcfg["n"]), int(bcfg["seed"]), float(bcfg["confidence"]))
+    out = tables / "table_rq3_availability_functional.csv"
+    m21_table(proc, boot).to_csv(out, index=False)
+    inputs = [Path(__file__)] + [proc / f"stage2_m21_{d}_{k}" for d in ("fixed", "adaptive") for k in ("rq3.npz", "meta.json")]
+    write_manifest(paths["logs_dir"] / "summarize_m21_manifest.json", script="scripts/20_summarize_stage2.py --solo m21",
+                   task="Hallazgo M2-1: régimen availability_functional (RQ3, nivel base, min(T+W))", started=started,
+                   inputs=inputs, outputs=[out], seed=int(bcfg["seed"]), extra={"bootstrap": bcfg})
+    return 0
+
+
 def main() -> int:
+    if "--solo" in sys.argv:
+        if sys.argv[sys.argv.index("--solo") + 1] != "m21":
+            raise SystemExit("--solo solo acepta m21")
+        return main_m21()
     started = datetime.now(timezone.utc)
     cfg = load_config()
     paths = r1_paths(cfg)

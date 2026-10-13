@@ -1,4 +1,4 @@
-.PHONY: venv stage-data download-data download-fabdem build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues etapa2 clean
+.PHONY: venv stage-data download-data download-fabdem build-graph run-routing trr-figures validation operational-extensions robustness-tables malla-summary experiment repro-envio r1 antes-despues etapa2 m21 clean
 
 # Intérprete: el del entorno fijo (.venv, Python 3.13, requirements-lock.txt) si existe;
 # si no, el "python" del sistema, como antes. Se puede forzar con `make ... PYTHON=/ruta/python`.
@@ -118,6 +118,13 @@ etapa2:
 	$(PYTHON) scripts/20_summarize_stage2.py
 	$(PYTHON) scripts/21_build_co2_energy_cost.py
 	$(PYTHON) scripts/18_build_before_after_tables.py
+
+# Hallazgo M2-1 (ronda 6): régimen availability_functional ([stage2.m21]), nivel base, min(T+W), mismos estados.
+# Requiere las salidas de 17 y de las corridas principales de etapa2.
+m21:
+	PYTHONHASHSEED=0 $(PYTHON) scripts/19_run_stage2_experiments.py --tarea m21 --demanda fixed
+	PYTHONHASHSEED=0 $(PYTHON) scripts/19_run_stage2_experiments.py --tarea m21 --demanda adaptive
+	$(PYTHON) scripts/20_summarize_stage2.py --solo m21
 
 clean:
 	rm -f outputs/figures/fig_trr_*.pdf outputs/figures/fig_trr_*.png

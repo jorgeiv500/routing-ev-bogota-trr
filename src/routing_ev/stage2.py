@@ -39,7 +39,7 @@ PAIR_SUMS = ["n_both", "time_a", "time_b", "energy_a", "energy_b", "wait_a", "wa
 class RegimeDef:
     name: str
     knows_availability: bool
-    wait: str  # "nominal_expected" | "realized"
+    wait: str  # "nominal_expected" | "functional_expected" | "realized"
     wait_filter: bool
 
 
@@ -58,13 +58,21 @@ class RecourseTables:
 
 
 def known_site_info(reg: RegimeDef, up: np.ndarray, wait: np.ndarray, sat: np.ndarray, ew_nom: np.ndarray,
-                    wait_max: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Disponibilidad, espera y filtro de espera que conoce un régimen. Arreglos (S, C, J)."""
+                    wait_max: float, ew_func: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Disponibilidad, espera y filtro de espera que conoce un régimen. Arreglos (S, C, J).
+
+    `ew_func`: espera esperada de la cola M/M/c con los conectores que funcionan en el estado
+    (`expected_wait_given_functional_min` de `site_states`; infinita si la cola queda saturada, NaN si el sitio
+    está caído). La usa el régimen con `wait = "functional_expected"` (hallazgo M2-1, ronda 6)."""
     up_k = up if reg.knows_availability else np.ones_like(up)
     if reg.wait == "realized":
         w_k = wait
     elif reg.wait == "nominal_expected":
         w_k = ew_nom
+    elif reg.wait == "functional_expected":
+        if ew_func is None:
+            raise ValueError("El régimen usa la espera con los conectores que funcionan y no se pasó ew_func")
+        w_k = ew_func
     else:
         raise ValueError(f"Espera de régimen desconocida: {reg.wait}")
     with np.errstate(invalid="ignore"):

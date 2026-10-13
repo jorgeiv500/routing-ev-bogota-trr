@@ -564,6 +564,27 @@ wait_filter = false
 knows_availability = true
 wait = "nominal_expected"
 wait_filter = false
+# Hallazgo M2-1 (ronda 6): sabe el estado de cada punto de carga (como un feed tipo AFIR), así que calcula la espera
+# esperada de la cola M/M/c con los conectores que funcionan en el estado ("functional_expected" =
+# expected_wait_given_functional_min del motor; infinita si la cola queda saturada con la demanda fija). No conoce la
+# espera realizada. Filtra y ordena con esa espera, como availability. Queda entre availability y complete.
+[stage2.regimes.availability_functional]
+knows_availability = true
+wait = "functional_expected"
+wait_filter = true
+
+# Corrida de M2-1 (`19 --tarea m21 --demanda fixed|adaptive`): nivel base, min(T+W), mismos 1.000 estados de S5.
+# Repite static, static_rank_only, availability y complete para comprobar que salen idénticos a la corrida principal.
+[stage2.m21]
+regime_rule_pairs = [
+  ["static", "min_tw"], ["static_rank_only", "min_tw"], ["availability", "min_tw"],
+  ["availability_functional", "min_tw"], ["complete", "min_tw"],
+]
+regime_comparisons = [
+  ["static", "complete"], ["static_rank_only", "complete"], ["availability", "complete"],
+  ["availability_functional", "complete"], ["static", "availability_functional"],
+  ["static_rank_only", "availability_functional"], ["availability", "availability_functional"],
+]
 
 # Descomposición de S4 a S5 en N5 (C13). Diseño factorial 2^4 sobre los 1.000 estados de S5 (mismos días, mismas
 # uniformes de conector y de cola). Ingredientes: horarios de los sitios; esperas M/M/c con los conectores que

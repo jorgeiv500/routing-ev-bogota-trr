@@ -143,7 +143,7 @@ REGIME_LABEL = {
     "static": "Static, filtered",
     "static_rank_only": "Static, ranking only",
     "availability": "Availability",
-    "complete": "Full",
+    "complete": "Full (perfect information)",
 }
 REGIME_STYLE = {
     "static": dict(color=OI["vermillion"], marker="s"),
@@ -480,7 +480,8 @@ def _arrow(ax, p0, p1, label="", label_xy=None, ls="-", conn="arc3", ha="center"
 
 def fig_method(P: dict, written: list[Path]) -> None:
     ha_ = 1.95  # alto del panel (a), en pulgadas
-    hb_ = 3.66  # alto del panel (b)
+    hb_ = 3.82  # alto del panel (b); 0.16 in bajo cero para la caja gris de desenlaces
+    gb_ = 0.16
     sep = 0.2
     tot = ha_ + hb_ + sep
     fig = plt.figure(figsize=(FULL_WIDTH_IN, tot))
@@ -515,8 +516,9 @@ def fig_method(P: dict, written: list[Path]) -> None:
     _arrow(axa, (4.82, ym - 0.34), (4.82, 0.56), "yes", (4.88, (ym - 0.34 + 0.56) / 2), ha="left", va="center")
 
     # (b) regímenes de información y recurso (etapa 2, src/routing_ev/stage2.py: simulate_regime)
-    axb.text(0.0, hb_, "(b)", ha="left", va="top", fontsize=PANEL_PT, fontweight="bold")
-    axb.text(0.32, hb_ - 0.01, "Information regime: what the van knows when it filters and ranks "
+    axb.set_ylim(-gb_, hb_ - gb_)
+    axb.text(0.0, hb_ - gb_, "(b)", ha="left", va="top", fontsize=PANEL_PT, fontweight="bold")
+    axb.text(0.32, hb_ - gb_ - 0.01, "Information regime: what the van knows when it filters and ranks "
              "(all regimes know the day's travel times)", ha="left", va="top", fontsize=FONT_PT, style="italic")
     ry0, ry1 = 2.62, 3.50
     reg_boxes = [
@@ -525,8 +527,8 @@ def fig_method(P: dict, written: list[Path]) -> None:
          "ranks (filtered) or only ranks"),
         ((2.52, 4.52), "Availability",
          "Static, plus which sites have\n≥1 working DC point. The\nexpected wait filters and ranks"),
-        ((4.66, 6.5), "Full",
-         "Availability, plus the\nrealized wait at each site,\nwhich filters and ranks"),
+        ((4.66, 6.5), "Full (reference)",
+         "Availability, plus the wait it\nwill find at each site (perfect\ninformation), which filters\nand ranks"),
     ]
     for (x0, x1), title, body in reg_boxes:
         _box(axb, x0, ry0, x1, ry1, title, body)
@@ -536,7 +538,7 @@ def fig_method(P: dict, written: list[Path]) -> None:
     D = (5.36, 1.42, 6.5, 2.00)
     E = (5.36, 0.30, 6.5, 0.78)
     F = (3.28, 0.42, 5.12, 1.00)
-    G = (0.0, 0.0, 2.42, 0.86)
+    G = (0.0, -gb_, 2.42, 0.86)
     # conector común: el régimen que se corre alimenta la decisión
     ybus = 2.42
     xa = (A[0] + A[2]) / 2
@@ -556,7 +558,7 @@ def fig_method(P: dict, written: list[Path]) -> None:
     axb.text(G[0] + 0.1, G[3] - 0.06, "Does not charge", ha="left", va="top", fontsize=FONT_PT + 0.5,
              fontweight="bold", zorder=3)
     axb.text(G[0] + 0.1, G[3] - 0.25,
-             "Abstain: $\\mathcal{F}$ empty at the origin\nStranded: no unvisited site within reach\n"
+             "Abstain: $\\mathcal{F}$ empty at the origin\nUnserved detour (no usable site\n    reachable above the reserve)\n"
              "No option: no site feasible to the regime\nSearch exhausted: third failed arrival",
              ha="left", va="top", fontsize=FONT_PT, zorder=3, linespacing=1.25)
     ym = (A[1] + A[3]) / 2
@@ -565,7 +567,7 @@ def fig_method(P: dict, written: list[Path]) -> None:
     _arrow(axb, (dcx + dhw, dcy), (D[0], dcy), "yes", ((dcx + dhw + D[0]) / 2, dcy + 0.03))
     _arrow(axb, ((D[0] + D[2]) / 2, D[1]), ((E[0] + E[2]) / 2, E[3]))
     _arrow(axb, (dcx, dcy - dhh), (dcx, F[3]), "no", (dcx + 0.06, (dcy - dhh + F[3]) / 2), ha="left", va="center")
-    # sin opción conocida desde la posición actual: abstención en el origen; varado o sin opción en el recurso
+    # sin opción conocida desde la posición actual: abstención en el origen; desvío no atendido o sin opción en el recurso
     _arrow(axb, (0.45, A[1]), (0.45, G[3]), "$\\mathcal{F}$ empty", (0.52, (A[1] + G[3]) / 2), ha="left", va="center")
     # vuelta al filtro con menos de tres llegadas fallidas; búsqueda agotada en la tercera
     yr = 0.95
@@ -1025,7 +1027,7 @@ def fig_rq3(cfg: dict, P: dict, inputs: list[Path], written: list[Path]) -> dict
         ("a", "charged_pct", "Decisions that start charging\n(% of all decisions)"),
         ("b", "time_common", "Extra time to start charging\nover full information (min)"),
         ("c", "failed_arrivals_per_1000", "Failed arrivals\nper 1,000 decisions"),
-        ("d", "stranded_per_1000", "Strandings\nper 1,000 decisions"),
+        ("d", "stranded_per_1000", "Unserved detours\nper 1,000 decisions"),
     ]
     reg_off = dict(zip(REGIME_ORDER, np.linspace(-0.33, 0.33, len(REGIME_ORDER))))
     dem_off = {"fixed": -0.045, "adaptive": 0.045}

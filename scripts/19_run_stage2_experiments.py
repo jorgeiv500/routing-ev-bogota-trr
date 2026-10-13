@@ -7,6 +7,7 @@ Tareas (`--tarea`):
   núcleo de la etapa 1 (con demanda fija solo el nivel base, para comprobar que reproduce S5 y para
   costo, mapa por UTAM y criticidad), y RQ3 con los regímenes de información y el recurso en los cinco
   niveles de q y rho.
+- m21: régimen availability_functional (hallazgo M2-1) con los regímenes de RQ3, nivel base, min(T+W) ([stage2.m21]).
 - sensibilidad: una variante de [[stage2.sensitivity]] (`--variante nombre`) en el nivel base: RQ1, RQ2
   y RQ3 (min(T+W) con los tres regímenes), con los mismos estados de S5.
 
@@ -284,16 +285,18 @@ def network_states(cfg: dict, inp: dict, draws: dict, net: str, levels: pd.DataF
     wait = np.zeros((S, L, len(ns)))
     sat = np.zeros((S, L, len(ns)), dtype=bool)
     ewn = np.zeros((S, L, len(ns)))
+    ewf = np.zeros((S, L, len(ns)))
     for li, lv in levels.iterrows():
         st = site_states(draws["u_conn"], draws["u_w1"], draws["u_w2"], phys, c_s, p_kw, float(lv["q"]), float(lv["rho"]),
                          float(x["session_energy_kwh"]), str(x["queue_servers"]), None, demand)
         up[:, li], wait[:, li], sat[:, li], ewn[:, li] = st["up"], st["wait_min"], st["saturated"], st["expected_wait_nominal_min"]
+        ewf[:, li] = st["expected_wait_given_functional_min"]
     hours_tab = pd.read_csv(inp["proc"] / "charger_site_hours_r1.csv")
     fr, to = exp15.open_hours(hours_tab, list(ns["site_key"]), str(x["hours_scenario"]))
     for j, key in enumerate(ns["site_key"]):
         if key in inp["hours_override"]:
             fr[j, :], to[j, :] = inp["hours_override"][key]
-    return {"sites": ns, "up": up, "wait": wait, "sat": sat, "ewn": ewn, "open_from": fr, "open_to": to}
+    return {"sites": ns, "up": up, "wait": wait, "sat": sat, "ewn": ewn, "ewf": ewf, "open_from": fr, "open_to": to}
 
 
 def levels_for(cfg: dict, all_levels: bool) -> pd.DataFrame:
@@ -409,6 +412,7 @@ def run_pass(cfg0: dict, prefix: str, var: dict | None, demand: str, all_levels:
                         open_k = (tk >= fr) & (tk < to)
                 soc = np.broadcast_to(soc_levels[None, :], (s1 - s0, B))
                 up, wait, sat, ewn = info["up"][s0:s1], info["wait"][s0:s1], info["sat"][s0:s1], info["ewn"][s0:s1]
+                ewf = info["ewf"][s0:s1]
                 # RQ1 y RQ2 (núcleo de la etapa 1), costo y mapa por UTAM.
                 if s0 < n_rq12_states:
                     e1 = min(s1, n_rq12_states) - s0
@@ -425,7 +429,7 @@ def run_pass(cfg0: dict, prefix: str, var: dict | None, demand: str, all_levels:
                     crit[s0:s1, ni, :, :J] += criticality_sums(best)[:, 0]
                 # RQ3: regímenes de información con recurso.
                 if regime_rule_pairs:
-                    known = {name: known_site_info(reg, up, wait, sat, ewn, prm.wait_max_min) for name, reg in regimes.items()}
+                    known = {name: known_site_info(reg, up, wait, sat, ewn, prm.wait_max_min, ewf) for name, reg in regimes.items()}
                     out_rr = {}
                     for rr, (rname, rule) in zip(rr_names, regime_rule_pairs):
                         up_k, w_k, ok_k = known[rname]
@@ -627,7 +631,7 @@ def run_decomposition(cfg: dict, n_states: int) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--tarea", choices=["descomposicion", "principal", "sensibilidad"], required=True)
+    parser.add_argument("--tarea", choices=["descomposicion", "principal", "sensibilidad", "m21"], required=True)
     parser.add_argument("--demanda", choices=["fixed", "adaptive"], default="fixed")
     parser.add_argument("--variante", default=None, help="Nombre de [[stage2.sensitivity]] o 'todas'.")
     parser.add_argument("--n-states", type=int, default=None, help="Solo para pruebas; la corrida registrada usa el TOML.")
@@ -645,6 +649,13 @@ def main(argv: list[str] | None = None) -> int:
         check = int(s2["s5_check_states"])
         run_pass(cfg, f"main_{args.demanda}{sfx}", None, args.demanda, all_levels=True, rq12_all_levels=args.demanda != "fixed",
                  regime_rule_pairs=pairs, comparisons=comps, extras=args.demanda == "fixed", n_states=n, check_states=check)
+    elif args.tarea == "m21":
+        # Hallazgo M2-1 (ronda 6): régimen availability_functional frente a los regímenes de RQ3, nivel base, mismos
+        # estados de S5. RQ1 y RQ2 del nivel base se recalculan como chequeo de reproducción.
+        mc = s2["m21"]
+        run_pass(cfg, f"m21_{args.demanda}{sfx}", None, args.demanda, all_levels=False, rq12_all_levels=True,
+                 regime_rule_pairs=[list(p) for p in mc["regime_rule_pairs"]], comparisons=[list(c) for c in mc["regime_comparisons"]],
+                 extras=False, n_states=n, check_states=None)
     else:
         names = [v["name"] for v in s2["sensitivity"]] if args.variante == "todas" else [args.variante]
         sp = [list(p) for p in s2["sensitivity_regime_rule_pairs"]]
